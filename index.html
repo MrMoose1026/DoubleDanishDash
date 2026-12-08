@@ -1,0 +1,102 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>Double Danish Dash</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <div id="game-container"></div>
+
+
+    <!-- OPENING SCREEN -->
+    <div id="intro-screen">
+        <div id="intro-content">
+            <p id="intro-eyebrow">A LITTLE ADVENTURE AWAITS</p>
+            <h1 id="intro-heading">Ready to bowl</h1>
+            <button id="begin-button">CLICK TO BEGIN</button>
+        </div>
+    </div>
+
+    <!-- MAIN MENU -->
+    <div id="main-menu">
+
+        <div id="title-logo" aria-label="Double Danish Dash">
+            <div class="title-word title-double">DOUBLE</div>
+            <div class="title-word title-danish">DANISH</div>
+            <div class="title-word title-dash">DASH</div>
+        </div>
+
+        <p id="menu-tagline">A bowl. A dream. Two Danishes.</p>
+
+
+<div id="menu-options">
+    <p class="menu-label">CHOOSE YOUR DIFFICULTY</p>
+
+    <div id="difficulty-options">
+        <button
+            class="difficulty-button"
+            data-difficulty="undercooked"
+            aria-pressed="false"
+        >
+            UNDERCOOKED
+        </button>
+
+        <button
+            class="difficulty-button selected"
+            data-difficulty="baked"
+            aria-pressed="true"
+        >
+            BAKED
+        </button>
+
+        <button
+            class="difficulty-button"
+            data-difficulty="burnt"
+            aria-pressed="false"
+        >
+            BURNT
+        </button>
+    </div>
+
+    <button id="play-button">FIRE UP THE OVEN</button>
+</div>
+
+<p id="menu-footer">
+    WASD TO MOVE · SPACE TO JUMP · SHIFT TO SPRINT
+</p>
+</div>
+
+<!-- GAME START ANNOUNCEMENT -->
+<div id="game-announcement" hidden>
+    THE DANISHES ARE IN DANGER!
+</div>
+
+    <!-- IN-GAME HUD -->
+    <div id="game-ui" hidden>
+        <h1>DOUBLE DANISH DASH</h1>
+
+        <p id="game-status">
+            A bowl. A dream. Two Danishes.
+        </p>
+
+        <div id="controls">
+            <span>WASD — Move</span>
+            <span>SPACE — Jump</span>
+        </div>
+    </div>
+
+    <script type="module" src="game.js"></script>
+
+</body>
+</html>

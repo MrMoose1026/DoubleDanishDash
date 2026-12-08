@@ -1,0 +1,386 @@
+
+@font-face {
+    font-family: 'GubyBamBam';
+    src: url('./guby-bambam/GubyBambam-3D-SVG.otf')
+         format('opentype');
+    font-weight: normal;
+    font-style: normal;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+
+    width: 100%;
+    height: 100%;
+
+    overflow: hidden;
+
+    font-family: Arial, sans-serif;
+
+    background: #87ceeb;
+}
+
+#game-container {
+    position: fixed;
+    inset: 0;
+
+    width: 100%;
+    height: 100%;
+}
+
+#game-container canvas {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+}
+
+/* MAIN MENU */
+
+#main-menu {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    padding: 24px;
+
+    overflow-y: auto;
+
+    background: linear-gradient(
+        180deg,
+        rgba(25, 49, 70, 0.25),
+        rgba(25, 35, 48, 0.72)
+    );
+
+    color: white;
+    text-align: center;
+
+    text-shadow:
+        3px 3px 0 #49352a,
+        -1px -1px 0 #49352a,
+        1px -1px 0 #49352a,
+        -1px 1px 0 #49352a;
+}
+
+/* STAGGERED TITLE */
+
+#title-logo {
+    width: min(100%, 650px);
+
+    font-family: 'GubyBamBam', Impact, sans-serif;
+    font-size: clamp(48px, 10vw, 100px);
+    line-height: 0.95;
+
+    color: #fff0c9;
+
+    -webkit-text-stroke: 2px #693a27;
+
+    filter: drop-shadow(5px 6px 0 #49352a);
+}
+
+.title-word {
+    width: fit-content;
+    max-width: 100%;
+    white-space: nowrap;
+    opacity: 0;
+    will-change: opacity, transform;
+}
+
+.title-double {
+    margin-left: 0;
+    color: #fff0c9;
+}
+
+.title-danish {
+    margin-left: 12%;
+    color: #ffb6a0;
+}
+
+.title-dash {
+    margin-left: 27%;
+    color: #fff0c9;
+}
+
+/* TAGLINE */
+
+#menu-tagline {
+    margin: 22px 0 28px;
+
+    font-size: clamp(15px, 2.5vw, 21px);
+    font-weight: bold;
+}
+
+/* DIFFICULTY SELECTOR */
+
+#menu-options {
+    width: min(100%, 420px);
+}
+
+.menu-label {
+    margin: 0 0 12px;
+
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 2px;
+}
+
+#difficulty-options {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+
+    margin-bottom: 22px;
+}
+
+.difficulty-button,
+#play-button {
+    font: inherit;
+    font-weight: 900;
+
+    cursor: pointer;
+
+    border: 3px solid #49352a;
+    border-radius: 14px;
+
+    box-shadow: 0 5px 0 #49352a;
+
+    transition:
+        transform 0.12s ease,
+        box-shadow 0.12s ease,
+        background 0.12s ease;
+}
+
+.difficulty-button {
+    flex: 1;
+
+    padding: 11px 8px;
+
+    background: #fff0c9;
+    color: #49352a;
+
+    text-shadow: none;
+}
+
+.difficulty-button.selected {
+    background: #f6a45b;
+    transform: translateY(-2px);
+
+    box-shadow: 0 7px 0 #49352a;
+}
+
+.difficulty-button:active,
+#play-button:active {
+    transform: translateY(3px);
+    box-shadow: 0 2px 0 #49352a;
+}
+
+#play-button {
+    width: 100%;
+
+    padding: 16px 24px;
+
+    background: #e96f48;
+    color: white;
+
+    font-size: clamp(20px, 4vw, 28px);
+    letter-spacing: 1px;
+
+    text-shadow:
+        2px 2px 0 #49352a,
+        -1px -1px 0 #49352a;
+}
+
+#play-button:hover {
+    background: #f5855f;
+}
+
+#menu-footer {
+    margin: 30px 0 0;
+
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+/* IN-GAME HUD */
+
+#game-ui {
+    position: fixed;
+
+    top: 20px;
+    left: 0;
+
+    width: 100%;
+
+    text-align: center;
+    color: white;
+
+    pointer-events: none;
+
+    text-shadow:
+        2px 2px 0 #49352a,
+        -1px -1px 0 #49352a,
+        1px -1px 0 #49352a,
+        -1px 1px 0 #49352a;
+}
+
+#game-ui[hidden] {
+    display: none;
+}
+
+#game-ui h1 {
+    margin: 0;
+
+    font-size: clamp(24px, 5vw, 48px);
+    font-weight: 900;
+    letter-spacing: 3px;
+}
+
+#game-status {
+    margin-top: 10px;
+    font-size: 18px;
+}
+
+#controls {
+    display: flex;
+    justify-content: center;
+    gap: 24px;
+
+    margin-top: 16px;
+
+    font-size: 14px;
+    font-weight: bold;
+}
+
+/* SMALL SCREENS */
+
+@media (max-width: 480px) {
+    #main-menu {
+        padding: 16px;
+    }
+
+    #title-logo {
+        font-size: clamp(40px, 12vw, 62px);
+    }
+
+    #menu-tagline {
+        margin: 18px 0 24px;
+    }
+
+    .difficulty-button {
+        padding: 10px 4px;
+        font-size: 12px;
+    }
+}
+
+
+/* OPENING SCREEN */
+
+#intro-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background: #f5ebdd;
+    color: #75452f;
+
+    opacity: 1;
+    transition: opacity 0.7s ease;
+}
+
+#intro-screen.fade-out {
+    opacity: 0;
+    pointer-events: none;
+}
+
+#intro-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+
+    padding: 24px;
+    text-align: center;
+}
+
+#intro-eyebrow {
+    margin: 0;
+
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 3px;
+}
+
+#intro-heading {
+    margin: 0;
+
+    font-family: 'GubyBamBam', Impact, sans-serif;
+    font-size: clamp(36px, 7vw, 64px);
+}
+
+#begin-button {
+    margin-top: 12px;
+    padding: 17px 30px;
+
+    border: 3px solid #75452f;
+    border-radius: 16px;
+
+    background: #d87950;
+    color: white;
+
+    font: inherit;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 1px;
+
+    cursor: pointer;
+    box-shadow: 0 6px 0 #75452f;
+
+    transition: transform 0.15s ease;
+}
+
+#begin-button:hover {
+    transform: translateY(-3px);
+}
+
+#begin-button:active {
+    transform: translateY(3px);
+    box-shadow: 0 2px 0 #75452f;
+}
+
+/* GAME START ANNOUNCEMENT */
+#game-announcement {
+    position: fixed;
+    top: 25px;
+    left: 50%;
+    transform: translateX(-50%);
+
+    color: white;
+    font-size: 32px;
+    font-weight: bold;
+    text-align: center;
+    text-shadow: 2px 2px 5px black;
+
+    z-index: 1000;
+    pointer-events: none;
+}
+
+#game-announcement[hidden],
+#main-menu[hidden] {
+    display: none;
+}
