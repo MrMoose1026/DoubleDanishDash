@@ -262,6 +262,74 @@ const houseMaterials = {
 };
 
 // REUSABLE HOUSE BUILDER
+const buildingColliders = [];
+
+function collidesWithBuilding(x, z, radius) {
+    for (const box of buildingColliders) {
+
+        const closestX = THREE.MathUtils.clamp(
+            x, box.min.x, box.max.x
+        );
+
+        const closestZ = THREE.MathUtils.clamp(
+            z, box.min.z, box.max.z
+        );
+
+        const dx = x - closestX;
+        const dz = z - closestZ;
+
+        if (dx * dx + dz * dz < radius * radius) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function collidesWithCharacter(x, z, radius, other, otherRadius) {
+    const dx = x - other.position.x;
+    const dz = z - other.position.z;
+
+    const combinedRadius = radius + otherRadius;
+
+    return dx * dx + dz * dz <
+        combinedRadius * combinedRadius;
+}
+
+function moveWithCollision(object, dx, dz, radius, others = []) {
+
+    function isBlocked(x, z) {
+        if (collidesWithBuilding(x, z, radius)) {
+            return true;
+        }
+
+        for (const other of others) {
+            if (other.object === object) continue;
+
+            if (collidesWithCharacter(
+                x, z, radius,
+                other.object, other.radius
+            )) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    const nextX = object.position.x + dx;
+
+    if (!isBlocked(nextX, object.position.z)) {
+        object.position.x = nextX;
+    }
+
+    const nextZ = object.position.z + dz;
+
+    if (!isBlocked(object.position.x, nextZ)) {
+        object.position.z = nextZ;
+    }
+}
+
 function createHouse(x, z, wallMaterial, rotation = 0) {
     const house = new THREE.Group();
 
@@ -293,7 +361,7 @@ house.add(roof);
         new THREE.BoxGeometry(0.9, 1.8, 0.12),
         houseMaterials.door
     );
-    door.position.set(0, 0.9, 2.31);
+    door.position.set(0, 0.9, 2.56);
     house.add(door);
 
 // Front windows
@@ -302,7 +370,7 @@ house.add(roof);
             new THREE.BoxGeometry(1.05, 1.05, 0.12),
             houseMaterials.window
         );
-        window.position.set(windowX, 2, 2.31);
+        window.position.set(windowX, 2, 2.56);
         house.add(window);
 
 // Window trim above
@@ -310,15 +378,21 @@ house.add(roof);
             new THREE.BoxGeometry(1.2, 0.1, 0.16),
             houseMaterials.trim
         );
-        trim.position.set(windowX, 2.58, 2.34);
+        trim.position.set(windowX, 2.58, 2.58);
         house.add(trim);
     }
 
     house.position.set(x, 0, z);
-    house.rotation.y = rotation;
-    scene.add(house);
+house.rotation.y = rotation;
+scene.add(house);
 
-    return house;
+// BUILDING COLLISION
+house.updateMatrixWorld(true);
+
+const collider = new THREE.Box3().setFromObject(body);
+
+buildingColliders.push(collider);
+return house;
 }
 
 // RESIDENTIAL NEIGHBORHOOD LAYOUT
@@ -357,6 +431,616 @@ for (let street = 0; street < streetCount; street++) {
             );
         }
     }
+}
+
+// NPC CREATION
+function createHairTexture() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext("2d");
+
+    // Neutral base color
+    ctx.fillStyle = "#dddddd";
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Individual hair strands
+    for (let i = 0; i < 500; i++) {
+        const x = Math.random() * 256;
+        const shade = Math.floor(140 + Math.random() * 115);
+
+        ctx.strokeStyle = `rgb(${shade}, ${shade}, ${shade})`;
+        ctx.lineWidth = 0.5 + Math.random() * 1.5;
+
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 256);
+        ctx.stroke();
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    return texture;
+}
+
+const hairTexture = createHairTexture();
+
+function createHairCap(frontAngle, backAngle) {
+    const radius = 0.345;
+    const geometry = new THREE.SphereGeometry(radius, 48, 32);
+    const positions = geometry.attributes.position;
+
+    for (let i = 0; i < positions.count; i++) {
+        const x = positions.getX(i);
+        const y = positions.getY(i);
+        const z = positions.getZ(i);
+
+        const azimuth = Math.atan2(x, z);
+
+        const polar = Math.acos(
+            THREE.MathUtils.clamp(y / radius, -1, 1)
+        );
+
+        const backFactor = (1 - Math.cos(azimuth)) / 2;
+
+        const hairline = THREE.MathUtils.lerp(
+            frontAngle,
+            backAngle,
+            backFactor
+        );
+
+        const theta = (polar / Math.PI) * hairline;
+
+        positions.setXYZ(
+            i,
+            radius * Math.sin(theta) * Math.sin(azimuth),
+            radius * Math.cos(theta),
+            radius * Math.sin(theta) * Math.cos(azimuth)
+        );
+    }
+
+    positions.needsUpdate = true;
+    geometry.computeVertexNormals();
+
+    return geometry;
+}
+
+function createHair(head, style, color) {
+
+    if (style === "bald") return;
+
+    const hairMaterial = new THREE.MeshStandardMaterial({
+    color: color,
+    map: hairTexture,
+    roughness: 0.85,
+    side: THREE.DoubleSide
+});
+
+    switch (style) {
+ 
+        case "maleLong": {
+    const geometry = new THREE.SphereGeometry(
+        0.345, 48, 32
+    );
+
+    const positions = geometry.attributes.position;
+
+    for (let i = 0; i < positions.count; i++) {
+        const x = positions.getX(i);
+        const y = positions.getY(i);
+        const z = positions.getZ(i);
+
+        const azimuth = Math.atan2(x, z);
+
+        const polar = Math.acos(
+            THREE.MathUtils.clamp(y / 0.345, -1, 1)
+        );
+
+        const backFactor = (1 - Math.cos(azimuth)) / 2;
+
+        const hairline = THREE.MathUtils.lerp(
+            Math.PI / 2.8,
+            Math.PI / 1.15,
+            backFactor
+        );
+
+        const theta = (polar / Math.PI) * hairline;
+
+        positions.setXYZ(
+            i,
+            0.345 * Math.sin(theta) * Math.sin(azimuth),
+            0.345 * Math.cos(theta),
+            0.345 * Math.sin(theta) * Math.cos(azimuth)
+        );
+    }
+
+    positions.needsUpdate = true;
+    geometry.computeVertexNormals();
+
+    const hair = new THREE.Mesh(geometry, hairMaterial);
+
+    hair.castShadow = true;
+    head.add(hair);
+
+    break;
+}
+        case "long": {
+    const cap = new THREE.Mesh(
+        createHairCap(
+            Math.PI / 2.8,
+            Math.PI / 1.15
+        ),
+        hairMaterial
+    );
+
+    head.add(cap);
+
+    const back = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 32, 24),
+        hairMaterial
+    );
+
+    back.scale.set(1, 1.25, 0.55);
+    back.position.set(0, -0.16, -0.18);
+
+    head.add(back);
+
+    break;
+}
+
+case "ponytail": {
+    const cap = new THREE.Mesh(
+        createHairCap(
+            Math.PI / 2.8,
+            Math.PI / 1.15
+        ),
+        hairMaterial
+    );
+
+    head.add(cap);
+
+    const tail = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 16, 16),
+        hairMaterial
+    );
+
+    tail.scale.set(1, 2.5, 1);
+    tail.position.set(0, -0.12, -0.34);
+    tail.rotation.x = 0.25;
+
+    head.add(tail);
+
+    break;
+}
+
+case "braids": {
+    const cap = new THREE.Mesh(
+        createHairCap(
+            Math.PI / 2.8,
+            Math.PI / 1.15
+        ),
+        hairMaterial
+    );
+
+    head.add(cap);
+
+    for (const side of [-1, 1]) {
+        for (let i = 0; i < 5; i++) {
+            const braid = new THREE.Mesh(
+                new THREE.SphereGeometry(0.09, 12, 12),
+                hairMaterial
+            );
+
+            braid.position.set(
+                side * (0.28 + Math.sin(i * 2) * 0.025),
+                -0.08 - i * 0.12,
+                -0.10
+            );
+
+            head.add(braid);
+        }
+    }
+
+    break;
+}
+
+case "twintails": {
+    const cap = new THREE.Mesh(
+    createHairCap(
+        Math.PI / 2.8,
+        Math.PI / 1.15
+    ),
+    hairMaterial
+);
+
+    head.add(cap);
+
+    for (const side of [-1, 1]) {
+        const tail = new THREE.Mesh(
+            new THREE.SphereGeometry(0.12, 16, 16),
+            hairMaterial
+        );
+
+        tail.scale.set(1, 3, 1);
+        tail.position.set(side * 0.36, -0.18, -0.08);
+        tail.rotation.z = side * 0.2;
+
+        head.add(tail);
+    }
+
+    break;
+}
+
+        case "short": {
+            const hair = new THREE.Mesh(
+                new THREE.SphereGeometry(
+                    0.335, 24, 16,
+                    0, Math.PI * 2,
+                    0, Math.PI / 3
+                ),
+                hairMaterial
+            );
+
+            hair.castShadow = true;
+            head.add(hair);
+            break;
+        }
+
+        case "bowlCut": {
+    const hair = new THREE.Mesh(
+        new THREE.SphereGeometry(
+            0.345, 24, 16,
+            0, Math.PI * 2,
+            0, Math.PI / 2.2
+        ),
+        hairMaterial
+    );
+
+    hair.scale.set(1.04, 0.85, 1.04);
+    hair.position.y = 0.06;
+    hair.castShadow = true;
+
+    head.add(hair);
+    break;
+}
+    }
+}
+
+const shirtMaterials = [
+    0x3498db, // Blue
+    0xc0392b, // Red
+    0x27ae60, // Green
+    0x8e44ad, // Purple
+    0xf1c40f, // Yellow
+    0xe67e22, // Orange
+    0xecf0f1, // White
+    0x252525  // Black
+].map(color => new THREE.MeshStandardMaterial({
+    color: color,
+    roughness: 0.8
+}));
+
+const pantsMaterials = [
+    0x34495e, // Dark blue jeans
+    0x527da5, // Light blue jeans
+    0xc2b280, // Khakis
+    0x252525, // Black pants
+    0x777777, // Gray sweatpants
+    0x556b2f  // Olive green pants
+].map(color => new THREE.MeshStandardMaterial({
+    color: color,
+    roughness: 0.9
+}));
+
+const npcGenders = ["male", "female"];
+
+const maleHairStyles = [
+    "bald",
+    "short",
+    "bowlCut",
+    "maleLong"
+]
+
+const femaleHairStyles = [
+    "long",
+    "ponytail",
+    "twintails",
+    "braids"
+];
+
+const hairColors = [
+    0x211711, // Black
+    0x593821, // Brown
+    0xd9b45b, // Blonde
+    0xa44722, // Ginger
+    0x999999  // Gray
+];
+
+const facialHairStyles = [
+    "none",
+    "mustache",
+    "goatee",
+    "beard"
+];
+
+function randomChoice(array) {
+    return array[Math.floor(Math.random() * array.length)];
+}
+
+function createFacialHair(head, style, color) {
+    if (style === "none") return;
+
+    const material = new THREE.MeshStandardMaterial({
+        color: color,
+        roughness: 0.85
+    });
+
+    function addHair(x, y, z, sx, sy, sz) {
+        const mesh = new THREE.Mesh(
+            new THREE.SphereGeometry(1, 16, 12),
+            material
+        );
+
+        mesh.position.set(x, y, z);
+        mesh.scale.set(sx, sy, sz);
+
+        head.add(mesh);
+    }
+
+    switch (style) {
+        case "mustache":
+            addHair(0, -0.055, 0.305,
+                0.12, 0.028, 0.035);
+            break;
+
+        case "goatee":
+            addHair(0, -0.19, 0.25,
+                0.085, 0.09, 0.065);
+            break;
+
+        case "beard":
+            // Chin
+            addHair(0, -0.22, 0.19,
+                0.19, 0.12, 0.13);
+
+            // Left cheek
+            addHair(-0.19, -0.13, 0.17,
+                0.09, 0.13, 0.12);
+
+            // Right cheek
+            addHair(0.19, -0.13, 0.17,
+                0.09, 0.13, 0.12);
+
+            // Mustache
+            addHair(0, -0.055, 0.305,
+                0.12, 0.028, 0.035);
+            break;
+    }
+}
+
+function createNPC(x, z, gender = randomChoice(npcGenders)) {
+    const npc = new THREE.Group();
+
+//const hairStyle = "maleLong";
+const hairStyle = randomChoice(gender === "male" ? maleHairStyles : femaleHairStyles);
+const hairColor = randomChoice(hairColors);
+
+const facialHair = gender === "female"
+    ? "none"
+    : randomChoice(facialHairStyles);
+
+npc.userData.gender = gender;
+npc.userData.hairStyle = hairStyle;
+npc.userData.hairColor = hairColor;
+npc.userData.facialHair = facialHair;
+
+// NPC TORSO
+const torsoGeometry = new THREE.BoxGeometry(0.8, 1.0, 0.5);
+
+const torsoMaterial = randomChoice(shirtMaterials);
+
+const torso = new THREE.Mesh(torsoGeometry, torsoMaterial);
+
+torso.position.y = 1.4;
+torso.castShadow = true;
+
+npc.add(torso);
+
+// NPC HEAD
+const headGeometry = new THREE.SphereGeometry(0.32, 24, 16);
+
+const skinMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe8b88a,
+    roughness: 0.8
+});
+
+const head = new THREE.Mesh(headGeometry, skinMaterial);
+
+head.position.y = 2.22;
+head.castShadow = true;
+
+npc.add(head);
+createHair(head, hairStyle, hairColor);
+createFacialHair(head, facialHair, hairColor);
+
+// NPC EYES
+const eyeGeometry = new THREE.SphereGeometry(0.045, 12, 8);
+const eyeMaterial = new THREE.MeshStandardMaterial({
+    color: 0x111111
+});
+
+for (const eyeX of [-0.11, 0.11]) {
+    const eye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+    eye.position.set(eyeX, 0.06, 0.29);
+    head.add(eye);
+}
+
+// NPC MOUTH
+const mouthGeometry = new THREE.SphereGeometry(1, 16, 12);
+
+const mouthMaterial = new THREE.MeshStandardMaterial({
+    color: 0x321818
+});
+
+const mouth = new THREE.Mesh(mouthGeometry, mouthMaterial);
+
+mouth.scale.set(0.09, 0.015, 0.035);
+mouth.position.set(0, -0.10, 0.30);
+
+head.add(mouth);
+
+// NPC LEGS
+const legGeometry = new THREE.BoxGeometry(0.28, 0.98, 0.32);
+legGeometry.translate(0, -0.49, 0);
+const pantsMaterial = randomChoice(pantsMaterials);
+
+// LEFT LEG
+const leftLeg = new THREE.Mesh(legGeometry, pantsMaterial);
+leftLeg.position.set(-0.2, 0.98, 0);
+leftLeg.castShadow = true;
+npc.add(leftLeg);
+
+// RIGHT LEG
+const rightLeg = new THREE.Mesh(legGeometry, pantsMaterial);
+rightLeg.position.set(0.2, 0.98, 0);
+rightLeg.castShadow = true;
+npc.add(rightLeg);
+
+// NPC ARMS
+const armGeometry = new THREE.BoxGeometry(0.22, 0.85, 0.25);
+armGeometry.translate(0, -0.425, 0);
+
+// LEFT ARM
+const leftArm = new THREE.Mesh(armGeometry, skinMaterial);
+leftArm.position.set(-0.53, 1.875, 0);
+leftArm.castShadow = true;
+npc.add(leftArm);
+
+// RIGHT ARM
+const rightArm = new THREE.Mesh(armGeometry, skinMaterial);
+rightArm.position.set(0.53, 1.875, 0);
+rightArm.castShadow = true;
+npc.add(rightArm);
+
+// NPC SHIRT SLEEVES
+const sleeveLength = 0.85 * 0.25;
+
+const sleeveGeometry = new THREE.BoxGeometry(
+    0.26,
+    sleeveLength,
+    0.29
+);
+
+const leftSleeve = new THREE.Mesh(
+    sleeveGeometry,
+    torsoMaterial
+);
+
+leftSleeve.position.y = -sleeveLength / 2 + 0.025;
+leftSleeve.castShadow = true;
+leftArm.add(leftSleeve);
+
+const rightSleeve = new THREE.Mesh(
+    sleeveGeometry,
+    torsoMaterial
+);
+
+rightSleeve.position.y = -sleeveLength / 2 + 0.025;
+rightSleeve.castShadow = true;
+rightArm.add(rightSleeve);
+
+npc.position.set(x, 0, z);
+
+    scene.add(npc);
+npc.userData.leftLeg = leftLeg;
+npc.userData.rightLeg = rightLeg;
+npc.userData.rightArm = rightArm;
+npc.userData.leftArm = leftArm;
+npc.userData.mouth = mouth;
+console.log("NPC Appearance:", {
+    gender,
+    hairStyle,
+    hairColor,
+    facialHair
+});
+    return npc;
+}
+
+// NPC SIDEWALK NAVIGATION
+const npcWaypoints = [];
+
+function addWaypoint(x, z) {
+    const index = npcWaypoints.length;
+
+    npcWaypoints.push({
+        position: new THREE.Vector3(x, 0.12, z),
+        neighbors: []
+    });
+
+    return index;
+}
+
+function connectWaypoints(a, b) {
+    npcWaypoints[a].neighbors.push(b);
+    npcWaypoints[b].neighbors.push(a);
+}
+
+// Generate residential block routes
+for (let street = 0; street < streetCount - 1; street++) {
+
+    const streetX =
+        (street - (streetCount - 1) / 2) * streetSpacing;
+
+    const leftX = streetX + sidewalkOffset;
+    const rightX = streetX + streetSpacing - sidewalkOffset;
+
+    const topZ = -roadLength / 2 + connectorSidewalkOffset;
+    const bottomZ = roadLength / 2 - connectorSidewalkOffset;
+
+    const a = addWaypoint(leftX, topZ);
+    const b = addWaypoint(rightX, topZ);
+    const c = addWaypoint(rightX, bottomZ);
+    const d = addWaypoint(leftX, bottomZ);
+
+    connectWaypoints(a, b);
+    connectWaypoints(b, c);
+    connectWaypoints(c, d);
+    connectWaypoints(d, a);
+}
+
+// CIVILIAN SPAWNING
+const civilians = [];
+const civilianCount = 10;
+
+for (let i = 0; i < civilianCount; i++) {
+    const previousWaypoint =
+        i % npcWaypoints.length;
+
+    const spawnPoint =
+        npcWaypoints[previousWaypoint].position;
+
+    const npc = createNPC(
+        spawnPoint.x,
+        spawnPoint.z
+    );
+
+    npc.position.copy(spawnPoint);
+
+    civilians.push({
+    npc: npc,
+    previousWaypoint: previousWaypoint,
+    currentWaypoint: randomChoice(
+        npcWaypoints[previousWaypoint].neighbors
+    ),
+    walkSpeed: THREE.MathUtils.randFloat(1.5, 2.5),
+    runSpeed: THREE.MathUtils.randFloat(5.5, 7),
+
+    state: "wander",
+    detectionRadius: 8,
+    safeDistance: 15
+});
 }
 
 /* ========================================
@@ -797,12 +1481,172 @@ beginButton.addEventListener('click', async () => {
 
 
 // GAME LOOP
+const bowlWalkSpeed = 5;
+const bowlSprintSpeed = 9;
+const maxStamina = 100;
+const staminaDrain = 20;
+const staminaRegen = 15;
+const staminaRecoveryThreshold = 20;
+
+let stamina = maxStamina;
+let exhausted = false;
+
+const staminaHUD = document.createElement("div");
+
+staminaHUD.id = "staminaHUD";
+
+staminaHUD.innerHTML = `
+    <div id="staminaLabel">STAMINA</div>
+    <div id="staminaTrack">
+        <div id="staminaFill"></div>
+    </div>
+`;
+
+document.body.appendChild(staminaHUD);
+
+const staminaFill = document.getElementById("staminaFill");
+const staminaLabel = document.getElementById("staminaLabel");
+
+function findNearestWaypoint(position) {
+    let nearest = 0;
+    let shortestDistance = Infinity;
+
+    for (let i = 0; i < npcWaypoints.length; i++) {
+        const distance = position.distanceToSquared(
+            npcWaypoints[i].position
+        );
+
+        if (distance < shortestDistance) {
+            shortestDistance = distance;
+            nearest = i;
+        }
+    }
+
+    return nearest;
+}
+
 function animate() {
     requestAnimationFrame(animate);
 
     const delta = Math.min(clock.getDelta(), 0.05);
     const time = clock.elapsedTime;
 
+// NPC MOVEMENT
+if (gameStarted) {
+    for (const civilian of civilians) {
+
+        const npc = civilian.npc;
+const distanceToBowl = Math.hypot(
+    npc.position.x - bowl.position.x,
+    npc.position.z - bowl.position.z
+);
+
+if (distanceToBowl < civilian.detectionRadius) {
+    civilian.state = "flee";
+}
+
+if (
+    civilian.state === "flee" &&
+    distanceToBowl > civilian.safeDistance
+) {
+    civilian.state = "recover";
+
+    civilian.currentWaypoint =
+        findNearestWaypoint(npc.position);
+
+    civilian.previousWaypoint = -1;
+}
+if (civilian.state === "flee") {
+
+    const escapeDirection = new THREE.Vector3(
+        npc.position.x - bowl.position.x,
+        0,
+        npc.position.z - bowl.position.z
+    ).normalize();
+
+    moveWithCollision(
+        npc,
+        escapeDirection.x * civilian.runSpeed * delta,
+        escapeDirection.z * civilian.runSpeed * delta,
+        0.55,
+        [{ object: bowl, radius: 0.75 }]
+    );
+
+    npc.rotation.y = Math.atan2(
+        escapeDirection.x,
+        escapeDirection.z
+    );
+
+    // Running animation
+    const swing = Math.sin(time * 18) * 0.85;
+
+    npc.userData.leftLeg.rotation.x = swing;
+    npc.userData.rightLeg.rotation.x = -swing;
+
+    npc.userData.leftArm.rotation.x = -swing * 0.8;
+    npc.userData.rightArm.rotation.x = swing * 0.8;
+
+    continue;
+}
+        const target =
+            npcWaypoints[civilian.currentWaypoint].position;
+
+        const direction = new THREE.Vector3()
+            .subVectors(target, npc.position);
+
+        const distance = direction.length();
+        const step = civilian.walkSpeed * delta;
+
+        if (distance > 0.001) {
+            direction.normalize();
+
+            const travel = Math.min(step, distance);
+
+            moveWithCollision(
+                npc,
+                direction.x * travel,
+                direction.z * travel,
+                0.55,
+                [{ object: bowl, radius: 0.75 }]
+            );
+
+            npc.rotation.y = Math.atan2(
+                direction.x,
+                direction.z
+            );
+        }
+
+        if (npc.position.distanceTo(target) < 0.001) {
+civilian.state = "wander";
+            const neighbors =
+                npcWaypoints[civilian.currentWaypoint].neighbors;
+
+            const options = neighbors.filter(
+                index => index !== civilian.previousWaypoint
+            );
+
+            const nextWaypoint = randomChoice(
+                options.length > 0 ? options : neighbors
+            );
+
+            civilian.previousWaypoint =
+                civilian.currentWaypoint;
+
+            civilian.currentWaypoint = nextWaypoint;
+        }
+
+        // Walking animation
+        const swing = Math.sin(
+            time * 8 * (civilian.walkSpeed / 2)
+        ) * 0.5;
+
+        npc.userData.leftLeg.rotation.x = swing;
+        npc.userData.rightLeg.rotation.x = -swing;
+
+        npc.userData.leftArm.rotation.x = -swing * 0.7;
+        npc.userData.rightArm.rotation.x = swing * 0.7;
+    }
+}
     const move = new THREE.Vector3();
 
     if (keys.KeyW || keys.ArrowUp) move.z -= 1;
@@ -814,13 +1658,92 @@ function animate() {
 
     if (moving) {
         move.normalize();
+const wantsToSprint =
+    keys["ShiftLeft"] || keys["ShiftRight"];
 
-        bowl.position.x += move.x * 5 * delta;
-        bowl.position.z += move.z * 5 * delta;
+const isSprinting = wantsToSprint && (
+    selectedDifficulty === "undercooked" ||
+    (!exhausted && stamina > 0)
+);
+
+const currentSpeed = isSprinting
+    ? bowlSprintSpeed
+    : bowlWalkSpeed;
+
+moveWithCollision(
+    bowl,
+    move.x * currentSpeed * delta,
+    move.z * currentSpeed * delta,
+    0.75,
+    civilians.map(civilian => ({
+        object: civilian.npc,
+        radius: 0.55
+    }))
+);
 
         bowl.rotation.y = Math.atan2(move.x, move.z);
-        walkTime += delta * 12;
+        walkTime += delta * (isSprinting ? 21.6 : 12);
     }
+const isMoving = move.lengthSq() > 0;
+
+if (gameStarted) {
+    if (selectedDifficulty === "undercooked") {
+        stamina = maxStamina;
+        exhausted = false;
+    } else {
+        const sprintHeld =
+            keys["ShiftLeft"] || keys["ShiftRight"];
+
+        const canSprint =
+            !exhausted && stamina > 0;
+
+        if (isMoving && sprintHeld && canSprint) {
+            stamina -= staminaDrain * delta;
+
+            if (stamina <= 0) {
+                stamina = 0;
+                exhausted = true;
+            }
+        } else {
+            const canRegenerate =
+                selectedDifficulty === "baked" ||
+                (selectedDifficulty === "burnt" && !isMoving);
+
+            if (canRegenerate) {
+                stamina += staminaRegen * delta;
+            }
+        }
+
+        stamina = THREE.MathUtils.clamp(
+            stamina, 0, maxStamina
+        );
+
+        if (stamina >= staminaRecoveryThreshold) {
+            exhausted = false;
+        }
+    }
+}
+
+staminaHUD.style.display = gameStarted
+    ? "block"
+    : "none";
+
+const staminaPercent = (stamina / maxStamina) * 100;
+
+staminaFill.style.width = `${staminaPercent}%`;
+
+staminaLabel.textContent =
+    selectedDifficulty === "undercooked"
+        ? "STAMINA ∞"
+        : `STAMINA ${Math.ceil(staminaPercent)}%`;
+
+if (staminaPercent > 50) {
+    staminaFill.style.backgroundColor = "#39d353";
+} else if (staminaPercent > 20) {
+    staminaFill.style.backgroundColor = "#ffbf00";
+} else {
+    staminaFill.style.backgroundColor = "#ff3333";
+}
 
     // GRAVITY AND JUMPING
     velocityY -= 18 * delta;
