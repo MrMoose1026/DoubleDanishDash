@@ -302,6 +302,14 @@ function moveWithCollision(object, dx, dz, radius, others = []) {
         if (collidesWithBuilding(x, z, radius)) {
             return true;
         }
+        if (collidesWithVehicle(
+    x,
+    object.position.y,
+    z,
+    radius
+)) {
+    return true;
+}
 
         for (const other of others) {
             if (other.object === object) continue;
@@ -1039,7 +1047,12 @@ for (let i = 0; i < civilianCount; i++) {
 
     state: "wander",
     detectionRadius: 8,
-    safeDistance: 15
+    safeDistance: 15,
+    fearTimer: 0,
+    fearDuration: 3,
+    stunTimer: 0,
+    impactVelocity: new THREE.Vector3(),
+    impactSpin: new THREE.Vector3()
 });
 }
 
@@ -1525,6 +1538,569 @@ function findNearestWaypoint(position) {
     return nearest;
 }
 
+function findEscapeDirection(npc, desiredDirection) {
+
+    const angles = [
+        0, 30, -30, 60, -60,
+        90, -90, 120, -120, 180
+    ];
+
+    const lookAhead = 1.5;
+
+    for (const angle of angles) {
+
+        const direction = desiredDirection.clone();
+
+        direction.applyAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            THREE.MathUtils.degToRad(angle)
+        );
+
+        const testX =
+            npc.position.x + direction.x * lookAhead;
+
+        const testZ =
+            npc.position.z + direction.z * lookAhead;
+
+        if (
+            !collidesWithBuilding(testX, testZ, 0.55) &&
+            !collidesWithCharacter(
+                testX, testZ, 0.55, bowl, 0.75
+            )
+        ) {
+            return direction;
+        }
+    }
+
+    return new THREE.Vector3(0, 0, 0);
+}
+
+function hasLineOfSight(observer, target) {
+
+    const origin = observer.position.clone();
+    origin.y += 2.22;
+
+    const destination = target.position.clone();
+    destination.y += 0.8;
+
+    const direction = destination.clone().sub(origin);
+    const distance = direction.length();
+
+    direction.normalize();
+
+    const ray = new THREE.Ray(origin, direction);
+    const hitPoint = new THREE.Vector3();
+
+    for (const box of buildingColliders) {
+
+        const intersection = ray.intersectBox(
+            box,
+            hitPoint
+        );
+
+        if (
+            intersection &&
+            origin.distanceTo(hitPoint) < distance
+        ) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// VEHICLE GENERATION
+
+const carColors = [
+    0xcc2222,
+    0x2255cc,
+    0xeeeeee,
+    0x222222,
+    0x999999,
+    0x228844,
+    0xeebb22
+];
+
+function createCar(x, z) {
+
+    const car = new THREE.Group();
+
+    const paint = new THREE.MeshStandardMaterial({
+        color: randomChoice(carColors)
+    });
+
+    const glass = new THREE.MeshStandardMaterial({
+        color: 0x668899,
+        metalness: 0.3,
+        roughness: 0.2
+    });
+
+    const rubber = new THREE.MeshStandardMaterial({
+        color: 0x151515
+    });
+
+    // Main body
+    const body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 0.65, 3.8),
+        paint
+    );
+
+    body.position.y = 0.7;
+    car.add(body);
+
+    // Passenger cabin
+    const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.65, 1.9),
+        glass
+    );
+
+    cabin.position.set(0, 1.35, -0.25);
+    car.add(cabin);
+
+    // Roof
+    const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(1.55, 0.12, 2),
+        paint
+    );
+
+    roof.position.set(0, 1.72, -0.25);
+    car.add(roof);
+
+    // Wheels
+    for (const side of [-1, 1]) {
+        for (const axle of [-1, 1]) {
+
+            const wheel = new THREE.Mesh(
+                new THREE.CylinderGeometry(
+                    0.36, 0.36, 0.25, 16
+                ),
+                rubber
+            );
+
+            wheel.rotation.z = Math.PI / 2;
+
+            wheel.position.set(
+                side * 0.9,
+                0.36,
+                axle * 1.25
+            );
+
+            car.add(wheel);
+        }
+    }
+
+    car.position.set(x, 0, z);
+
+    scene.add(car);
+
+    return car;
+}
+
+// TRAFFIC ROUTES
+
+const vehicles = [];
+const trafficRoutes = [];
+const laneOffset = 3;
+const turnRadius = 4;
+
+function createTrafficRoute(corners) {
+
+    const route = new THREE.CurvePath();
+
+    for (let i = 0; i < corners.length; i++) {
+
+        const previous = corners[
+            (i - 1 + corners.length) % corners.length
+        ];
+
+        const current = corners[i];
+
+        const next = corners[
+            (i + 1) % corners.length
+        ];
+
+        const entry = current.clone().add(
+            previous.clone().sub(current)
+                .normalize()
+                .multiplyScalar(turnRadius)
+        );
+
+        const exit = current.clone().add(
+            next.clone().sub(current)
+                .normalize()
+                .multiplyScalar(turnRadius)
+        );
+
+        const nextEntry = next.clone().add(
+            current.clone().sub(next)
+                .normalize()
+                .multiplyScalar(turnRadius)
+        );
+
+        // Smooth corner
+        route.add(
+            new THREE.QuadraticBezierCurve3(
+                entry, current, exit
+            )
+        );
+
+        // Straight road
+        route.add(
+            new THREE.LineCurve3(exit, nextEntry)
+        );
+    }
+
+    return route;
+}
+
+for (let street = 0; street < streetCount - 1; street++) {
+
+    const streetX =
+        (street - (streetCount - 1) / 2)
+        * streetSpacing;
+
+    const leftX = streetX + laneOffset;
+    const rightX = streetX + streetSpacing - laneOffset;
+
+    const topZ = -roadLength / 2 + laneOffset;
+    const bottomZ = roadLength / 2 - laneOffset;
+
+    const corners = [
+        new THREE.Vector3(leftX, 0, bottomZ),
+        new THREE.Vector3(leftX, 0, topZ),
+        new THREE.Vector3(rightX, 0, topZ),
+        new THREE.Vector3(rightX, 0, bottomZ)
+    ];
+
+    trafficRoutes.push(
+        createTrafficRoute(corners)
+    );
+}
+
+// TRAFFIC SPAWNING
+
+const carsPerRoute = 3;
+
+for (const route of trafficRoutes) {
+
+    for (let i = 0; i < carsPerRoute; i++) {
+
+        const progress = i / carsPerRoute;
+
+        const position = route.getPoint(progress);
+        const direction = route.getTangent(progress);
+
+        const car = createCar(
+            position.x,
+            position.z
+        );
+
+        car.rotation.y = Math.atan2(
+            direction.x,
+            direction.z
+        );
+
+        vehicles.push({
+    car: car,
+    route: route,
+    routeLength: route.getLength(),
+    progress: progress,
+
+    speed: 0,
+    maxSpeed: THREE.MathUtils.randFloat(8, 12),
+
+    acceleration: 4,
+    braking: 12,
+
+    followingDistance: 6,
+    detectionDistance: 16
+});
+    }
+}
+
+// SOLID VEHICLE COLLISION
+
+function collidesWithVehicle(x, y, z, radius) {
+
+    for (const vehicle of vehicles) {
+
+        const local = vehicle.car.worldToLocal(
+            new THREE.Vector3(x, y, z)
+        );
+
+        // Allow characters to pass above the roof
+        if (local.y >= 1.85) continue;
+
+        const closestX = THREE.MathUtils.clamp(
+            local.x, -1.05, 1.05
+        );
+
+        const closestZ = THREE.MathUtils.clamp(
+            local.z, -1.9, 1.9
+        );
+
+        const dx = local.x - closestX;
+        const dz = local.z - closestZ;
+
+        if (dx * dx + dz * dz < radius * radius) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function resolveVehicleOverlap(vehicle, object, radius) {
+
+    const local = vehicle.car.worldToLocal(
+        object.position.clone()
+    );
+
+    if (local.y >= 1.85) return;
+if (object === bowl && bowlStunned &&
+    bowlImpactVelocity.y > 0) {
+    return;
+}
+
+const civilian = civilians.find(
+    c => c.npc === object
+);
+
+if (civilian &&
+    civilian.state === "stunned" &&
+    civilian.impactVelocity.y > 0) {
+    return;
+}
+    const halfWidth = 1.05 + radius;
+    const halfLength = 1.9 + radius;
+
+    if (
+        Math.abs(local.x) >= halfWidth ||
+        Math.abs(local.z) >= halfLength
+    ) {
+        return;
+    }
+
+    const overlapX = halfWidth - Math.abs(local.x);
+    const overlapZ = halfLength - Math.abs(local.z);
+
+    if (overlapX < overlapZ) {
+
+        local.x =
+            (local.x >= 0 ? 1 : -1) *
+            (halfWidth + 0.02);
+
+    } else {
+
+        local.z =
+            (local.z >= 0 ? 1 : -1) *
+            (halfLength + 0.02);
+    }
+
+    const correctedPosition =
+        vehicle.car.localToWorld(local);
+
+    if (!collidesWithBuilding(
+        correctedPosition.x,
+        correctedPosition.z,
+        radius
+    )) {
+        object.position.x = correctedPosition.x;
+        object.position.z = correctedPosition.z;
+    }
+}
+
+function vehicleHitsNPC(vehicle, npc) {
+
+    const radius = npc === bowl ? 0.75 : 0.55;
+
+    const local = vehicle.car.worldToLocal(
+        npc.position.clone()
+    );
+
+    if (local.y >= 1.85) return false;
+
+    const closestX = THREE.MathUtils.clamp(
+        local.x, -1.05, 1.05
+    );
+
+    const closestZ = THREE.MathUtils.clamp(
+        local.z, -1.9, 1.9
+    );
+
+    const dx = local.x - closestX;
+    const dz = local.z - closestZ;
+
+    return dx * dx + dz * dz < radius * radius;
+}
+
+function hitCivilian(civilian, vehicle) {
+
+    const npc = civilian.npc;
+
+    const forward = new THREE.Vector3(0, 0, 1);
+
+    forward.applyQuaternion(
+        vehicle.car.quaternion
+    );
+
+    civilian.state = "stunned";
+    civilian.stunTimer = 4;
+
+    civilian.impactVelocity.copy(forward);
+
+    civilian.impactVelocity.multiplyScalar(
+        vehicle.speed * 0.15
+    );
+
+    civilian.impactVelocity.y = 10;
+
+    civilian.impactSpin.set(
+        THREE.MathUtils.randFloat(-8, 8),
+        THREE.MathUtils.randFloat(-4, 4),
+        THREE.MathUtils.randFloat(-8, 8)
+    );
+}
+
+function getTrafficSpeed(vehicle) {
+
+    let targetSpeed = vehicle.maxSpeed;
+
+    for (const other of vehicles) {
+
+        if (other === vehicle) continue;
+
+        if (other.route !== vehicle.route) continue;
+
+        const progressGap =
+            (other.progress - vehicle.progress + 1) % 1;
+
+        const distance =
+            progressGap * vehicle.routeLength;
+
+        if (distance < vehicle.detectionDistance) {
+
+            const safeSpeed = Math.max(
+                0,
+                other.speed +
+                (distance - vehicle.followingDistance) * 1.5
+            );
+
+            targetSpeed = Math.min(
+                targetSpeed,
+                safeSpeed
+            );
+        }
+    }
+
+    return targetSpeed;
+}
+
+// BOWL IMPACT SYSTEM
+
+let bowlStunned = false;
+let bowlStunTimer = 0;
+let bowlImpactImmunity = 0;
+
+const bowlImpactVelocity = new THREE.Vector3();
+const bowlImpactSpin = new THREE.Vector3();
+
+const bowlGroundY = bowl.position.y;
+
+function hitBowl(vehicle) {
+
+    if (bowlStunned || bowlImpactImmunity > 0) {
+        return;
+    }
+
+    bowlStunned = true;
+    bowlStunTimer = 2;
+
+    const forward = new THREE.Vector3(0, 0, 1);
+
+    forward.applyQuaternion(
+        vehicle.car.quaternion
+    );
+
+    bowlImpactVelocity.copy(forward);
+
+    bowlImpactVelocity.multiplyScalar(
+        vehicle.speed * 0.15
+    );
+
+    bowlImpactVelocity.y = 10;
+
+    bowlImpactSpin.set(
+        THREE.MathUtils.randFloat(-10, 10),
+        THREE.MathUtils.randFloat(-6, 6),
+        THREE.MathUtils.randFloat(-10, 10)
+    );
+}
+
+function updateBowlImpact(delta) {
+
+    bowlImpactImmunity = Math.max(
+        0,
+        bowlImpactImmunity - delta
+    );
+
+    if (!bowlStunned) return;
+
+    bowlStunTimer -= delta;
+
+    if (
+        bowl.position.y > bowlGroundY ||
+        bowlImpactVelocity.y > 0
+    ) {
+
+        bowlImpactVelocity.y -= 18 * delta;
+
+        moveWithCollision(
+            bowl,
+            bowlImpactVelocity.x * delta,
+            bowlImpactVelocity.z * delta,
+            0.75
+        );
+
+        bowl.position.y +=
+            bowlImpactVelocity.y * delta;
+
+        bowl.rotation.x +=
+            bowlImpactSpin.x * delta;
+
+        bowl.rotation.y +=
+            bowlImpactSpin.y * delta;
+
+        bowl.rotation.z +=
+            bowlImpactSpin.z * delta;
+
+        if (bowl.position.y <= bowlGroundY) {
+
+            bowl.position.y = bowlGroundY;
+
+            bowlImpactVelocity.set(0, 0, 0);
+            bowlImpactSpin.set(0, 0, 0);
+
+            bowl.rotation.x = Math.PI / 2;
+            bowl.rotation.z = 0;
+        }
+    }
+
+    if (bowlStunTimer <= 0) {
+
+        bowlStunned = false;
+        bowlImpactImmunity = 1.5;
+
+        bowl.position.y = bowlGroundY;
+
+        bowl.rotation.x = 0;
+        bowl.rotation.z = 0;
+
+        bowlImpactVelocity.set(0, 0, 0);
+        bowlImpactSpin.set(0, 0, 0);
+    }
+}
+
 function animate() {
     requestAnimationFrame(animate);
 
@@ -1536,18 +2112,94 @@ if (gameStarted) {
     for (const civilian of civilians) {
 
         const npc = civilian.npc;
+        // STUNNED CIVILIAN
+
+if (civilian.state === "stunned") {
+
+    civilian.stunTimer -= delta;
+
+    if (npc.position.y > 0.12 ||
+        civilian.impactVelocity.y > 0) {
+
+        civilian.impactVelocity.y -= 18 * delta;
+
+        moveWithCollision(
+            npc,
+            civilian.impactVelocity.x * delta,
+            civilian.impactVelocity.z * delta,
+            0.55
+        );
+
+        npc.position.y +=
+            civilian.impactVelocity.y * delta;
+
+        npc.rotation.x +=
+            civilian.impactSpin.x * delta;
+
+        npc.rotation.y +=
+            civilian.impactSpin.y * delta;
+
+        npc.rotation.z +=
+            civilian.impactSpin.z * delta;
+
+        if (npc.position.y <= 0.12) {
+
+            npc.position.y = 0.12;
+
+            civilian.impactVelocity.set(0, 0, 0);
+            civilian.impactSpin.set(0, 0, 0);
+
+            npc.rotation.x = Math.PI / 2;
+            npc.rotation.z = 0;
+        }
+    }
+
+    if (civilian.stunTimer <= 0) {
+
+        npc.rotation.x = 0;
+        npc.rotation.z = 0;
+
+        npc.position.y = 0.12;
+
+        civilian.state = "recover";
+        civilian.fearTimer = 0;
+
+        civilian.currentWaypoint =
+            findNearestWaypoint(npc.position);
+
+        civilian.previousWaypoint = -1;
+    }
+
+    continue;
+}
 const distanceToBowl = Math.hypot(
     npc.position.x - bowl.position.x,
     npc.position.z - bowl.position.z
 );
 
-if (distanceToBowl < civilian.detectionRadius) {
+const canSeeBowl =
+    distanceToBowl < civilian.detectionRadius &&
+    hasLineOfSight(npc, bowl);
+
+if (canSeeBowl) {
+
     civilian.state = "flee";
+    civilian.fearTimer = civilian.fearDuration;
+
+} else {
+
+    civilian.fearTimer = Math.max(
+        0,
+        civilian.fearTimer - delta
+    );
 }
 
 if (
     civilian.state === "flee" &&
-    distanceToBowl > civilian.safeDistance
+    (
+        distanceToBowl > civilian.safeDistance ||
+        civilian.fearTimer <= 0
+    )
 ) {
     civilian.state = "recover";
 
@@ -1558,11 +2210,16 @@ if (
 }
 if (civilian.state === "flee") {
 
-    const escapeDirection = new THREE.Vector3(
-        npc.position.x - bowl.position.x,
-        0,
-        npc.position.z - bowl.position.z
-    ).normalize();
+    const desiredDirection = new THREE.Vector3(
+    npc.position.x - bowl.position.x,
+    0,
+    npc.position.z - bowl.position.z
+).normalize();
+
+const escapeDirection = findEscapeDirection(
+    npc,
+    desiredDirection
+);
 
     moveWithCollision(
         npc,
@@ -1647,16 +2304,114 @@ civilian.state = "wander";
         npc.userData.rightArm.rotation.x = swing * 0.7;
     }
 }
-    const move = new THREE.Vector3();
 
+// VEHICLE MOVEMENT
+
+if (gameStarted) {
+
+    for (const vehicle of vehicles) {
+const targetSpeed = getTrafficSpeed(vehicle);
+
+if (vehicle.speed < targetSpeed) {
+
+    vehicle.speed = Math.min(
+        targetSpeed,
+        vehicle.speed + vehicle.acceleration * delta
+    );
+
+} else {
+
+    vehicle.speed = Math.max(
+        targetSpeed,
+        vehicle.speed - vehicle.braking * delta
+    );
+}
+let travelDistance = vehicle.speed * delta;
+
+for (const other of vehicles) {
+
+    if (other === vehicle) continue;
+
+    if (other.route !== vehicle.route) continue;
+
+    const distance =
+        ((other.progress - vehicle.progress + 1) % 1)
+        * vehicle.routeLength;
+
+    travelDistance = Math.min(
+        travelDistance,
+        Math.max(0, distance - 4.5)
+    );
+}
+
+vehicle.speed = travelDistance / Math.max(delta, 0.000001);
+vehicle.progress +=
+    travelDistance / vehicle.routeLength;
+
+        vehicle.progress %= 1;
+
+        const position = vehicle.route.getPoint(
+            vehicle.progress
+        );
+
+        const direction = vehicle.route.getTangent(
+            vehicle.progress
+        );
+
+        vehicle.car.position.copy(position);
+
+        vehicle.car.rotation.y = Math.atan2(
+            direction.x,
+            direction.z
+        );
+        
+        // VEHICLE IMPACT DETECTION
+
+if (
+    vehicle.speed > 2 &&
+    !bowlStunned &&
+    bowlImpactImmunity <= 0 &&
+    vehicleHitsNPC(vehicle, bowl)
+) {
+    hitBowl(vehicle);
+}
+
+resolveVehicleOverlap(vehicle, bowl, 0.75);
+
+for (const civilian of civilians) {
+
+    if (
+        vehicle.speed > 2 &&
+        civilian.state !== "stunned" &&
+        vehicleHitsNPC(vehicle, civilian.npc)
+    ) {
+        hitCivilian(civilian, vehicle);
+    }
+
+    resolveVehicleOverlap(
+        vehicle,
+        civilian.npc,
+        0.55
+    );
+}
+    }
+}
+if (gameStarted) {
+    updateBowlImpact(delta);
+}
+
+   const move = new THREE.Vector3();
+
+if (!bowlStunned) {
     if (keys.KeyW || keys.ArrowUp) move.z -= 1;
     if (keys.KeyS || keys.ArrowDown) move.z += 1;
     if (keys.KeyA || keys.ArrowLeft) move.x -= 1;
     if (keys.KeyD || keys.ArrowRight) move.x += 1;
+}
 
-    const moving = move.lengthSq() > 0;
+const moving = move.lengthSq() > 0;
 
-    if (moving) {
+if (moving) {
         move.normalize();
 const wantsToSprint =
     keys["ShiftLeft"] || keys["ShiftRight"];
@@ -1746,8 +2501,9 @@ if (staminaPercent > 50) {
 }
 
     // GRAVITY AND JUMPING
-    velocityY -= 18 * delta;
-    bowl.position.y += velocityY * delta;
+    if (!bowlStunned) {
+        velocityY -= 18 * delta;
+        bowl.position.y += velocityY * delta;
 
     if (bowl.position.y <= 0) {
         bowl.position.y = 0;
@@ -1771,7 +2527,7 @@ if (staminaPercent > 50) {
     bowl.position.y += moving && isGrounded
         ? Math.abs(Math.sin(walkTime)) * 0.035
         : 0;
-
+    }
     // CAMERA TRACKING
     const desiredCameraPosition = bowl.position.clone().add(cameraOffset);
 
