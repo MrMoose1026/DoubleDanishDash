@@ -2101,6 +2101,103 @@ function updateBowlImpact(delta) {
     }
 }
 
+function avoidNearbyCivilians(civilian, direction) {
+
+    const npc = civilian.npc;
+    const detectionDistance = 2.5;
+    const lookAhead = 1.3;
+
+    function isDirectionClear(candidate) {
+
+        const x = npc.position.x +
+            candidate.x * lookAhead;
+
+        const z = npc.position.z +
+            candidate.z * lookAhead;
+
+        if (collidesWithBuilding(x, z, 0.55)) {
+            return false;
+        }
+
+        if (collidesWithVehicle(
+            x, npc.position.y, z, 0.55
+        )) {
+            return false;
+        }
+
+        if (collidesWithCharacter(
+            x, z, 0.55, bowl, 0.75
+        )) {
+            return false;
+        }
+
+        for (const other of civilians) {
+
+            if (other === civilian) continue;
+            if (other.state === "stunned") continue;
+
+            if (collidesWithCharacter(
+                x, z, 0.55, other.npc, 0.55
+            )) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    let pedestrianAhead = false;
+
+    for (const other of civilians) {
+
+        if (other === civilian) continue;
+        if (other.state === "stunned") continue;
+
+        const offset = other.npc.position.clone()
+            .sub(npc.position);
+
+        offset.y = 0;
+
+        const distance = offset.length();
+
+        if (
+            distance < detectionDistance &&
+            distance > 0.001 &&
+            direction.dot(offset.normalize()) > 0.5
+        ) {
+            pedestrianAhead = true;
+            break;
+        }
+    }
+
+    if (!pedestrianAhead &&
+        isDirectionClear(direction)) {
+        return direction;
+    }
+
+    const angles = [
+        -45, 45,
+        -90, 90,
+        -135, 135,
+        180
+    ];
+
+    for (const angle of angles) {
+
+        const candidate = direction.clone()
+            .applyAxisAngle(
+                new THREE.Vector3(0, 1, 0),
+                THREE.MathUtils.degToRad(angle)
+            );
+
+        if (isDirectionClear(candidate)) {
+            return candidate;
+        }
+    }
+
+    return new THREE.Vector3(0, 0, 0);
+}
+
 function animate() {
     requestAnimationFrame(animate);
 
@@ -2112,6 +2209,19 @@ if (gameStarted) {
     for (const civilian of civilians) {
 
         const npc = civilian.npc;
+        const nearbyCharacters = [
+    { object: bowl, radius: 0.75 },
+
+    ...civilians
+        .filter(other =>
+            other !== civilian &&
+            other.state !== "stunned"
+        )
+        .map(other => ({
+            object: other.npc,
+            radius: 0.55
+        }))
+];
         // STUNNED CIVILIAN
 
 if (civilian.state === "stunned") {
@@ -2124,11 +2234,11 @@ if (civilian.state === "stunned") {
         civilian.impactVelocity.y -= 18 * delta;
 
         moveWithCollision(
-            npc,
-            civilian.impactVelocity.x * delta,
-            civilian.impactVelocity.z * delta,
-            0.55
-        );
+    npc,
+    civilian.impactVelocity.x * delta,
+    civilian.impactVelocity.z * delta,
+    0.55
+);
 
         npc.position.y +=
             civilian.impactVelocity.y * delta;
@@ -2222,12 +2332,12 @@ const escapeDirection = findEscapeDirection(
 );
 
     moveWithCollision(
-        npc,
-        escapeDirection.x * civilian.runSpeed * delta,
-        escapeDirection.z * civilian.runSpeed * delta,
-        0.55,
-        [{ object: bowl, radius: 0.75 }]
-    );
+    npc,
+    escapeDirection.x * civilian.runSpeed * delta,
+    escapeDirection.z * civilian.runSpeed * delta,
+    0.55,
+    nearbyCharacters
+);
 
     npc.rotation.y = Math.atan2(
         escapeDirection.x,
@@ -2245,6 +2355,7 @@ const escapeDirection = findEscapeDirection(
 
     continue;
 }
+const previousPosition = npc.position.clone();
         const target =
             npcWaypoints[civilian.currentWaypoint].position;
 
@@ -2258,19 +2369,21 @@ const escapeDirection = findEscapeDirection(
             direction.normalize();
 
             const travel = Math.min(step, distance);
+const steeredDirection =
+    avoidNearbyCivilians(civilian, direction);
 
             moveWithCollision(
-                npc,
-                direction.x * travel,
-                direction.z * travel,
-                0.55,
-                [{ object: bowl, radius: 0.75 }]
-            );
+    npc,
+    steeredDirection.x * travel,
+    steeredDirection.z * travel,
+    0.55,
+    nearbyCharacters
+);
 
             npc.rotation.y = Math.atan2(
-                direction.x,
-                direction.z
-            );
+    steeredDirection.x,
+    steeredDirection.z
+);
         }
 
         if (npc.position.distanceTo(target) < 0.001) {
@@ -2293,9 +2406,16 @@ civilian.state = "wander";
         }
 
         // Walking animation
-        const swing = Math.sin(
-            time * 8 * (civilian.walkSpeed / 2)
-        ) * 0.5;
+        const actuallyMoving =
+    npc.position.distanceToSquared(
+        previousPosition
+    ) > 0.000001;
+
+const swing = actuallyMoving
+    ? Math.sin(
+        time * 8 * (civilian.walkSpeed / 2)
+      ) * 0.5
+    : 0;
 
         npc.userData.leftLeg.rotation.x = swing;
         npc.userData.rightLeg.rotation.x = -swing;
