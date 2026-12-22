@@ -1696,6 +1696,82 @@ function createCar(x, z) {
     return car;
 }
 
+// STOP SIGN MODEL
+
+function createStopSign(x, z, rotation) {
+
+    const sign = new THREE.Group();
+
+    // Metal pole
+    const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.055, 0.055, 2.5, 8
+        ),
+        new THREE.MeshStandardMaterial({
+            color: 0x888888
+        })
+    );
+
+    pole.position.y = 1.25;
+    sign.add(pole);
+
+    // Octagonal sign face
+    const face = new THREE.Mesh(
+        new THREE.CircleGeometry(
+            0.48, 8, Math.PI / 8
+        ),
+        new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            side: THREE.DoubleSide
+        })
+    );
+
+face.position.set(0, 2.5, 0.07);
+    sign.add(face);
+
+    // Generate STOP sign texture
+    const canvas = document.createElement("canvas");
+
+    canvas.width = 256;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#c8102e";
+    ctx.fillRect(0, 0, 256, 256);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 78px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText("STOP", 128, 128);
+
+    const texture = new THREE.CanvasTexture(canvas);
+
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    const front = new THREE.Mesh(
+        new THREE.CircleGeometry(
+            0.44, 8, Math.PI / 8
+        ),
+        new THREE.MeshStandardMaterial({
+            map: texture
+        })
+    );
+
+    front.position.set(0, 2.5, 0.08);
+
+    sign.add(front);
+
+    sign.position.set(x, 0.12, z);
+    sign.rotation.y = rotation;
+
+    scene.add(sign);
+
+    return sign;
+}
+
 // TRAFFIC NETWORK
 
 const vehicles = [];
@@ -1723,7 +1799,8 @@ for (let row = 0; row < 2; row++) {
             id: trafficNodes.length,
             position: new THREE.Vector3(x, 0, z),
             outgoing: [],
-            occupiedBy: null
+            occupiedBy: null,
+            waitingQueue: []
         });
     }
 }
@@ -1800,6 +1877,56 @@ for (let row = 0; row < 2; row++) {
 console.log("Traffic junctions:", trafficNodes.length);
 console.log("Traffic lanes:", trafficLanes.length);
 
+// INTERSECTION STOP SIGNS
+
+const stopLineMaterial =
+    new THREE.MeshStandardMaterial({
+        color: 0xffffff
+    });
+
+for (const lane of trafficLanes) {
+
+    const right = new THREE.Vector3(
+        -lane.direction.z,
+        0,
+        lane.direction.x
+    );
+
+    const stopPosition = lane.end.clone()
+        .addScaledVector(lane.direction, 2.1);
+
+    const signPosition = stopPosition.clone()
+        .addScaledVector(right, 4.2);
+
+    const rotation = Math.atan2(
+        -lane.direction.x,
+        -lane.direction.z
+    );
+
+    createStopSign(
+        signPosition.x,
+        signPosition.z,
+        rotation
+    );
+
+    // Painted stop line
+
+    const stopLine = new THREE.Mesh(
+        new THREE.BoxGeometry(5.4, 0.015, 0.3),
+        stopLineMaterial
+    );
+
+    stopLine.position.copy(stopPosition);
+    stopLine.position.y = 0.025;
+
+    stopLine.rotation.y = Math.atan2(
+        lane.direction.x,
+        lane.direction.z
+    );
+
+    scene.add(stopLine);
+}
+
 // TRAFFIC SPAWNING
 
 const vehicleCount = 12;
@@ -1833,6 +1960,8 @@ for (let i = 0; i < vehicleCount; i++) {
         distance,
 
         state: "driving",
+        stopTimer: 0,
+        requiredStopTime: 1,
 
         nextLane: null,
         junction: null,
@@ -2082,6 +2211,15 @@ function beginTrafficTurn(vehicle) {
     const junction = vehicle.lane.to;
 
     if (junction.occupiedBy !== null) return false;
+    // Only the first waiting vehicle may proceed
+
+if (junction.waitingQueue[0] !== vehicle) {
+    return false;
+}
+
+if (vehicle.stopTimer < vehicle.requiredStopTime) {
+    return false;
+}
 
     if (!vehicle.nextLane) {
         vehicle.nextLane = chooseNextLane(vehicle);
@@ -2094,7 +2232,9 @@ function beginTrafficTurn(vehicle) {
     }
 
     junction.occupiedBy = vehicle;
+junction.waitingQueue.shift();
 
+vehicle.stopTimer = 0;
     vehicle.junction = junction;
 
     const start = vehicle.lane.end.clone();
@@ -2187,17 +2327,35 @@ function updateTrafficVehicle(vehicle, delta) {
 
         // Arrived at intersection
 
-        if (
-            vehicle.lane.length - vehicle.distance
-            < 0.05
-        ) {
+if (
+    vehicle.lane.length - vehicle.distance
+    < 0.05
+) {
 
-            vehicle.distance = vehicle.lane.length;
-            position = vehicle.lane.end.clone();
-            vehicle.speed = 0;
+    vehicle.distance = vehicle.lane.length;
+    position = vehicle.lane.end.clone();
+    vehicle.speed = 0;
 
-            beginTrafficTurn(vehicle);
-        }
+    const junction = vehicle.lane.to;
+
+    // Register arrival only once
+
+    if (!junction.waitingQueue.includes(vehicle)) {
+
+        junction.waitingQueue.push(vehicle);
+
+        vehicle.stopTimer = 0;
+
+    } else {
+
+        vehicle.stopTimer += delta;
+    }
+
+    // Proceed only after stopping
+    // and receiving right-of-way
+
+        beginTrafficTurn(vehicle);
+}
 
     } else if (vehicle.state === "turning") {
 
