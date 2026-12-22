@@ -1696,126 +1696,159 @@ function createCar(x, z) {
     return car;
 }
 
-// TRAFFIC ROUTES
+// TRAFFIC NETWORK
 
 const vehicles = [];
-const trafficRoutes = [];
+const trafficNodes = [];
+const trafficLanes = [];
+
 const laneOffset = 3;
-const turnRadius = 4;
+const junctionClearance = 9;
 
-function createTrafficRoute(corners) {
+// CREATE JUNCTIONS
 
-    const route = new THREE.CurvePath();
+for (let row = 0; row < 2; row++) {
 
-    for (let i = 0; i < corners.length; i++) {
+    for (let street = 0; street < streetCount; street++) {
 
-        const previous = corners[
-            (i - 1 + corners.length) % corners.length
-        ];
+        const x =
+            (street - (streetCount - 1) / 2)
+            * streetSpacing;
 
-        const current = corners[i];
+        const z = row === 0
+            ? -roadLength / 2
+            : roadLength / 2;
 
-        const next = corners[
-            (i + 1) % corners.length
-        ];
-
-        const entry = current.clone().add(
-            previous.clone().sub(current)
-                .normalize()
-                .multiplyScalar(turnRadius)
-        );
-
-        const exit = current.clone().add(
-            next.clone().sub(current)
-                .normalize()
-                .multiplyScalar(turnRadius)
-        );
-
-        const nextEntry = next.clone().add(
-            current.clone().sub(next)
-                .normalize()
-                .multiplyScalar(turnRadius)
-        );
-
-        // Smooth corner
-        route.add(
-            new THREE.QuadraticBezierCurve3(
-                entry, current, exit
-            )
-        );
-
-        // Straight road
-        route.add(
-            new THREE.LineCurve3(exit, nextEntry)
-        );
+        trafficNodes.push({
+            id: trafficNodes.length,
+            position: new THREE.Vector3(x, 0, z),
+            outgoing: [],
+            occupiedBy: null
+        });
     }
-
-    return route;
 }
 
-for (let street = 0; street < streetCount - 1; street++) {
+// CREATE DIRECTED LANES
 
-    const streetX =
-        (street - (streetCount - 1) / 2)
-        * streetSpacing;
+function createTrafficLane(from, to) {
 
-    const leftX = streetX + laneOffset;
-    const rightX = streetX + streetSpacing - laneOffset;
+    const direction = to.position.clone()
+        .sub(from.position)
+        .normalize();
 
-    const topZ = -roadLength / 2 + laneOffset;
-    const bottomZ = roadLength / 2 - laneOffset;
+    const right = new THREE.Vector3(
+        -direction.z,
+        0,
+        direction.x
+    );
 
-    const corners = [
-        new THREE.Vector3(leftX, 0, bottomZ),
-        new THREE.Vector3(leftX, 0, topZ),
-        new THREE.Vector3(rightX, 0, topZ),
-        new THREE.Vector3(rightX, 0, bottomZ)
-    ];
+    const start = from.position.clone()
+        .addScaledVector(direction, junctionClearance)
+        .addScaledVector(right, laneOffset);
 
-    trafficRoutes.push(
-        createTrafficRoute(corners)
+    const end = to.position.clone()
+        .addScaledVector(direction, -junctionClearance)
+        .addScaledVector(right, laneOffset);
+
+    const curve = new THREE.LineCurve3(start, end);
+
+    const lane = {
+        from,
+        to,
+        direction,
+        start,
+        end,
+        curve,
+        length: curve.getLength()
+    };
+
+    trafficLanes.push(lane);
+    from.outgoing.push(lane);
+}
+
+function connectTrafficNodes(a, b) {
+
+    createTrafficLane(a, b);
+    createTrafficLane(b, a);
+}
+
+// CONNECT VERTICAL STREETS
+
+for (let i = 0; i < streetCount; i++) {
+
+    connectTrafficNodes(
+        trafficNodes[i],
+        trafficNodes[i + streetCount]
     );
 }
 
+// CONNECT HORIZONTAL STREETS
+
+for (let row = 0; row < 2; row++) {
+
+    for (let i = 0; i < streetCount - 1; i++) {
+
+        const index = row * streetCount + i;
+
+        connectTrafficNodes(
+            trafficNodes[index],
+            trafficNodes[index + 1]
+        );
+    }
+}
+
+console.log("Traffic junctions:", trafficNodes.length);
+console.log("Traffic lanes:", trafficLanes.length);
+
 // TRAFFIC SPAWNING
 
-const carsPerRoute = 3;
+const vehicleCount = 12;
 
-for (const route of trafficRoutes) {
+const availableLanes = [...trafficLanes];
 
-    for (let i = 0; i < carsPerRoute; i++) {
+for (let i = 0; i < vehicleCount; i++) {
 
-        const progress = i / carsPerRoute;
+    const index = Math.floor(
+        Math.random() * availableLanes.length
+    );
 
-        const position = route.getPoint(progress);
-        const direction = route.getTangent(progress);
+    const lane = availableLanes.splice(index, 1)[0];
 
-        const car = createCar(
-            position.x,
-            position.z
-        );
+    const distance = lane.length * 0.5;
 
-        car.rotation.y = Math.atan2(
-            direction.x,
-            direction.z
-        );
+    const position = lane.curve.getPointAt(
+        distance / lane.length
+    );
 
-        vehicles.push({
-    car: car,
-    route: route,
-    routeLength: route.getLength(),
-    progress: progress,
+    const car = createCar(position.x, position.z);
 
-    speed: 0,
-    maxSpeed: THREE.MathUtils.randFloat(8, 12),
+    car.rotation.y = Math.atan2(
+        lane.direction.x,
+        lane.direction.z
+    );
 
-    acceleration: 4,
-    braking: 12,
+    vehicles.push({
+        car,
+        lane,
+        distance,
 
-    followingDistance: 6,
-    detectionDistance: 16
-});
-    }
+        state: "driving",
+
+        nextLane: null,
+        junction: null,
+        turnCurve: null,
+        turnLength: 0,
+        turnDistance: 0,
+
+        speed: 0,
+        maxSpeed: THREE.MathUtils.randFloat(8, 12),
+
+        acceleration: 4,
+        braking: 12,
+
+        followingDistance: 6,
+        detectionDistance: 16
+    });
 }
 
 // SOLID VEHICLE COLLISION
@@ -1966,24 +1999,27 @@ function getTrafficSpeed(vehicle) {
 
     let targetSpeed = vehicle.maxSpeed;
 
+    if (vehicle.state === "turning") {
+        return Math.min(targetSpeed, 5);
+    }
+
     for (const other of vehicles) {
 
         if (other === vehicle) continue;
+        if (other.state !== "driving") continue;
+        if (other.lane !== vehicle.lane) continue;
 
-        if (other.route !== vehicle.route) continue;
+        const gap =
+            other.distance - vehicle.distance;
 
-        const progressGap =
-            (other.progress - vehicle.progress + 1) % 1;
+        if (gap <= 0) continue;
 
-        const distance =
-            progressGap * vehicle.routeLength;
-
-        if (distance < vehicle.detectionDistance) {
+        if (gap < vehicle.detectionDistance) {
 
             const safeSpeed = Math.max(
                 0,
                 other.speed +
-                (distance - vehicle.followingDistance) * 1.5
+                (gap - vehicle.followingDistance) * 1.5
             );
 
             targetSpeed = Math.min(
@@ -1993,7 +2029,212 @@ function getTrafficSpeed(vehicle) {
         }
     }
 
-    return targetSpeed;
+    // Slow down approaching a junction
+
+    const remaining =
+        vehicle.lane.length - vehicle.distance;
+
+    const stoppingSpeed = Math.sqrt(
+        2 * vehicle.braking * Math.max(0, remaining)
+    );
+
+    return Math.min(targetSpeed, stoppingSpeed);
+}
+
+function chooseNextLane(vehicle) {
+
+    const junction = vehicle.lane.to;
+
+    const options = junction.outgoing.filter(
+        lane => lane.to !== vehicle.lane.from
+    );
+
+    return randomChoice(options);
+}
+
+function canEnterLane(lane, vehicle) {
+
+    for (const other of vehicles) {
+
+        if (other === vehicle) continue;
+
+        if (
+            other.state === "driving" &&
+            other.lane === lane &&
+            other.distance < 6
+        ) {
+            return false;
+        }
+
+        if (
+            other.state === "turning" &&
+            other.nextLane === lane
+        ) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function beginTrafficTurn(vehicle) {
+
+    const junction = vehicle.lane.to;
+
+    if (junction.occupiedBy !== null) return false;
+
+    if (!vehicle.nextLane) {
+        vehicle.nextLane = chooseNextLane(vehicle);
+    }
+
+    if (!vehicle.nextLane) return false;
+
+    if (!canEnterLane(vehicle.nextLane, vehicle)) {
+        return false;
+    }
+
+    junction.occupiedBy = vehicle;
+
+    vehicle.junction = junction;
+
+    const start = vehicle.lane.end.clone();
+    const end = vehicle.nextLane.start.clone();
+
+    const controlA = start.clone()
+        .addScaledVector(vehicle.lane.direction, 6);
+
+    const controlB = end.clone()
+        .addScaledVector(vehicle.nextLane.direction, -6);
+
+    vehicle.turnCurve = new THREE.CubicBezierCurve3(
+        start,
+        controlA,
+        controlB,
+        end
+    );
+
+    vehicle.turnLength = vehicle.turnCurve.getLength();
+    vehicle.turnDistance = 0;
+
+    vehicle.state = "turning";
+
+    return true;
+}
+
+function updateTrafficVehicle(vehicle, delta) {
+
+    const targetSpeed = getTrafficSpeed(vehicle);
+
+    if (vehicle.speed < targetSpeed) {
+
+        vehicle.speed = Math.min(
+            targetSpeed,
+            vehicle.speed + vehicle.acceleration * delta
+        );
+
+    } else {
+
+        vehicle.speed = Math.max(
+            targetSpeed,
+            vehicle.speed - vehicle.braking * delta
+        );
+    }
+
+    let travel = vehicle.speed * delta;
+
+    let position;
+    let direction;
+
+    if (vehicle.state === "driving") {
+
+        // Prevent rear-end collisions
+
+        for (const other of vehicles) {
+
+            if (other === vehicle) continue;
+            if (other.state !== "driving") continue;
+            if (other.lane !== vehicle.lane) continue;
+
+            const gap =
+                other.distance - vehicle.distance;
+
+            if (gap <= 0) continue;
+
+            travel = Math.min(
+                travel,
+                Math.max(0, gap - 4.5)
+            );
+        }
+
+        travel = Math.min(
+            travel,
+            vehicle.lane.length - vehicle.distance
+        );
+
+        vehicle.speed =
+            travel / Math.max(delta, 0.000001);
+
+        vehicle.distance += travel;
+
+        const progress = THREE.MathUtils.clamp(
+            vehicle.distance / vehicle.lane.length,
+            0, 1
+        );
+
+        position = vehicle.lane.curve.getPointAt(progress);
+
+        direction = vehicle.lane.direction;
+
+        // Arrived at intersection
+
+        if (
+            vehicle.lane.length - vehicle.distance
+            < 0.05
+        ) {
+
+            vehicle.distance = vehicle.lane.length;
+            position = vehicle.lane.end.clone();
+            vehicle.speed = 0;
+
+            beginTrafficTurn(vehicle);
+        }
+
+    } else if (vehicle.state === "turning") {
+
+        vehicle.turnDistance = Math.min(
+            vehicle.turnDistance + travel,
+            vehicle.turnLength
+        );
+
+        const progress =
+            vehicle.turnDistance / vehicle.turnLength;
+
+        position = vehicle.turnCurve.getPointAt(progress);
+
+        direction = vehicle.turnCurve.getTangentAt(progress);
+
+        // Finished crossing intersection
+
+        if (progress >= 1) {
+
+            vehicle.junction.occupiedBy = null;
+
+            vehicle.lane = vehicle.nextLane;
+            vehicle.distance = 0;
+
+            vehicle.nextLane = null;
+            vehicle.junction = null;
+
+            vehicle.state = "driving";
+        }
+    }
+
+    vehicle.car.position.copy(position);
+
+    vehicle.car.rotation.y = Math.atan2(
+        direction.x,
+        direction.z
+    );
 }
 
 // BOWL IMPACT SYSTEM
@@ -2430,60 +2671,7 @@ const swing = actuallyMoving
 if (gameStarted) {
 
     for (const vehicle of vehicles) {
-const targetSpeed = getTrafficSpeed(vehicle);
-
-if (vehicle.speed < targetSpeed) {
-
-    vehicle.speed = Math.min(
-        targetSpeed,
-        vehicle.speed + vehicle.acceleration * delta
-    );
-
-} else {
-
-    vehicle.speed = Math.max(
-        targetSpeed,
-        vehicle.speed - vehicle.braking * delta
-    );
-}
-let travelDistance = vehicle.speed * delta;
-
-for (const other of vehicles) {
-
-    if (other === vehicle) continue;
-
-    if (other.route !== vehicle.route) continue;
-
-    const distance =
-        ((other.progress - vehicle.progress + 1) % 1)
-        * vehicle.routeLength;
-
-    travelDistance = Math.min(
-        travelDistance,
-        Math.max(0, distance - 4.5)
-    );
-}
-
-vehicle.speed = travelDistance / Math.max(delta, 0.000001);
-vehicle.progress +=
-    travelDistance / vehicle.routeLength;
-
-        vehicle.progress %= 1;
-
-        const position = vehicle.route.getPoint(
-            vehicle.progress
-        );
-
-        const direction = vehicle.route.getTangent(
-            vehicle.progress
-        );
-
-        vehicle.car.position.copy(position);
-
-        vehicle.car.rotation.y = Math.atan2(
-            direction.x,
-            direction.z
-        );
+updateTrafficVehicle(vehicle, delta);
         
         // VEHICLE IMPACT DETECTION
 
