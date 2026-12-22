@@ -1020,6 +1020,74 @@ function connectWaypoints(a, b) {
     npcWaypoints[b].neighbors.push(a);
 }
 
+// PEDESTRIAN CROSSWALKS
+
+const crosswalks = [];
+
+const crosswalkMaterial =
+    new THREE.MeshStandardMaterial({
+        color: 0xffffff
+    });
+
+function createCrosswalk(a, b) {
+
+    const start = npcWaypoints[a].position;
+    const end = npcWaypoints[b].position;
+
+    const center = start.clone()
+        .add(end)
+        .multiplyScalar(0.5);
+
+    const direction = end.clone()
+        .sub(start)
+        .normalize();
+
+    const stripeCount = 10;
+    const stripeSpacing = roadWidth / stripeCount;
+
+    for (let i = 0; i < stripeCount; i++) {
+
+        const offset =
+            (i - (stripeCount - 1) / 2)
+            * stripeSpacing;
+
+        const stripe = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                0.6,
+                0.015,
+                1.4
+            ),
+            crosswalkMaterial
+        );
+
+        stripe.position.copy(center);
+
+        stripe.position.addScaledVector(
+            direction,
+            offset
+        );
+
+        stripe.position.y = 0.025;
+
+        stripe.rotation.y = Math.atan2(
+            -direction.z,
+            direction.x
+        );
+
+        scene.add(stripe);
+    }
+
+    connectWaypoints(a, b);
+
+    crosswalks.push({
+        a: a,
+        b: b,
+        start: start.clone(),
+        end: end.clone(),
+        center: center.clone()
+    });
+}
+
 // Generate residential block routes
 for (let street = 0; street < streetCount - 1; street++) {
 
@@ -1042,6 +1110,29 @@ for (let street = 0; street < streetCount - 1; street++) {
     connectWaypoints(c, d);
     connectWaypoints(d, a);
 }
+
+// CONNECT ADJACENT RESIDENTIAL BLOCKS
+
+for (let block = 0; block < streetCount - 2; block++) {
+
+    const currentBlock = block * 4;
+    const nextBlock = (block + 1) * 4;
+
+    // Northern crosswalk
+    createCrosswalk(
+        currentBlock + 1,
+        nextBlock
+    );
+
+    // Southern crosswalk
+    createCrosswalk(
+        currentBlock + 2,
+        nextBlock + 3
+    );
+}
+
+console.log("Pedestrian waypoints:", npcWaypoints.length);
+console.log("Pedestrian crosswalks:", crosswalks.length);
 
 // CIVILIAN SPAWNING
 const civilians = [];
@@ -1867,7 +1958,7 @@ const trafficNodes = [];
 const trafficLanes = [];
 
 const laneOffset = 3;
-const junctionClearance = 9;
+const junctionClearance = 11.5;
 
 // CREATE JUNCTIONS
 
@@ -1984,7 +2075,8 @@ for (const lane of trafficLanes) {
         .addScaledVector(lane.direction, 2.1);
 
     const signPosition = stopPosition.clone()
-        .addScaledVector(right, 3.1);
+    .addScaledVector(right, 3.1)
+    .addScaledVector(lane.direction, 0.5);
 
     const rotation = Math.atan2(
         -lane.direction.x,
@@ -2298,11 +2390,68 @@ function canEnterLane(lane, vehicle) {
     return true;
 }
 
+// PEDESTRIAN RIGHT OF WAY
+
+function getCivilianCrosswalk(civilian) {
+
+    if (civilian.state !== "wander") {
+        return null;
+    }
+
+    return crosswalks.find(crosswalk =>
+
+        (
+            crosswalk.a === civilian.previousWaypoint &&
+            crosswalk.b === civilian.currentWaypoint
+        ) ||
+
+        (
+            crosswalk.b === civilian.previousWaypoint &&
+            crosswalk.a === civilian.currentWaypoint
+        )
+
+    ) || null;
+}
+
+function getCrosswalkJunction(crosswalk) {
+
+    return trafficNodes.find(junction =>
+
+        Math.abs(
+            junction.position.x - crosswalk.center.x
+        ) < 0.1 &&
+
+        Math.abs(
+            junction.position.z - crosswalk.center.z
+        ) <= junctionClearance
+
+    );
+}
+
+function pedestriansHaveRightOfWay(junction) {
+
+    return civilians.some(civilian => {
+
+        const crosswalk =
+            getCivilianCrosswalk(civilian);
+
+        if (!crosswalk) return false;
+
+        return getCrosswalkJunction(crosswalk)
+            === junction;
+    });
+}
+
 function beginTrafficTurn(vehicle) {
 
     const junction = vehicle.lane.to;
 
     if (junction.occupiedBy !== null) return false;
+    // Yield to pedestrians
+
+if (pedestriansHaveRightOfWay(junction)) {
+    return false;
+}
     // Only the first waiting vehicle may proceed
 
 if (junction.waitingQueue[0] !== vehicle) {
@@ -2847,6 +2996,29 @@ const escapeDirection = findEscapeDirection(
     npc.userData.rightArm.rotation.x = swing * 0.8;
 
     continue;
+}
+// WAIT FOR INTERSECTION TO CLEAR
+
+const activeCrosswalk =
+    getCivilianCrosswalk(civilian);
+
+if (activeCrosswalk) {
+
+    const junction =
+        getCrosswalkJunction(activeCrosswalk);
+
+    if (junction && junction.occupiedBy !== null) {
+
+        // Stop walking animation
+
+        npc.userData.leftLeg.rotation.x = 0;
+        npc.userData.rightLeg.rotation.x = 0;
+
+        npc.userData.leftArm.rotation.x = 0;
+        npc.userData.rightArm.rotation.x = 0;
+
+        continue;
+    }
 }
 const previousPosition = npc.position.clone();
         const target =
