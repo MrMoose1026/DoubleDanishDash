@@ -264,6 +264,28 @@ const houseMaterials = {
 // REUSABLE HOUSE BUILDER
 const buildingColliders = [];
 
+const stopSignColliders = [];
+
+function collidesWithStopSign(x, z, radius) {
+
+    for (const sign of stopSignColliders) {
+
+        const dx = x - sign.x;
+        const dz = z - sign.z;
+
+        const combinedRadius = radius + sign.radius;
+
+        if (
+            dx * dx + dz * dz <
+            combinedRadius * combinedRadius
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 function collidesWithBuilding(x, z, radius) {
     for (const box of buildingColliders) {
 
@@ -299,6 +321,9 @@ function collidesWithCharacter(x, z, radius, other, otherRadius) {
 function moveWithCollision(object, dx, dz, radius, others = []) {
 
     function isBlocked(x, z) {
+        if (collidesWithStopSign(x, z, radius)) {
+    return true;
+}
         if (collidesWithBuilding(x, z, radius)) {
             return true;
         }
@@ -1374,8 +1399,70 @@ window.addEventListener('blur', () => {
     }
 });
 
-// CAMERA FOLLOW
-const cameraOffset = new THREE.Vector3(0, 4, 8);
+// THIRD-PERSON CAMERA CONTROLS
+
+let cameraYaw = 0;
+let cameraPitch = 0.38;
+let cameraDistance = 8.5;
+
+const mouseSensitivity = 0.0025;
+
+const minCameraDistance = 3;
+const maxCameraDistance = 12;
+
+const cameraRay = new THREE.Ray();
+const cameraHitPoint = new THREE.Vector3();
+
+// MOUSE LOOK
+
+document.addEventListener("mousemove", (event) => {
+
+    if (
+        document.pointerLockElement !==
+        renderer.domElement
+    ) return;
+
+    cameraYaw -= event.movementX * mouseSensitivity;
+
+    cameraPitch += event.movementY * mouseSensitivity;
+
+    cameraPitch = THREE.MathUtils.clamp(
+        cameraPitch,
+        -0.15,
+        1.25
+    );
+});
+
+// SCROLL WHEEL ZOOM
+
+renderer.domElement.addEventListener("wheel", (event) => {
+
+    if (
+        document.pointerLockElement !==
+        renderer.domElement
+    ) return;
+
+    event.preventDefault();
+
+    cameraDistance = THREE.MathUtils.clamp(
+        cameraDistance + event.deltaY * 0.005,
+        minCameraDistance,
+        maxCameraDistance
+    );
+
+}, { passive: false });
+
+// RECAPTURE MOUSE AFTER ESCAPE
+
+renderer.domElement.addEventListener("click", () => {
+
+    if (
+        gameStarted &&
+        document.pointerLockElement !== renderer.domElement
+    ) {
+        renderer.domElement.requestPointerLock();
+    }
+});
 
 
 // TITLE SCREEN ELEMENTS
@@ -1564,6 +1651,7 @@ function findEscapeDirection(npc, desiredDirection) {
 
         if (
             !collidesWithBuilding(testX, testZ, 0.55) &&
+            !collidesWithStopSign(testX, testZ, 0.55) &&
             !collidesWithCharacter(
                 testX, testZ, 0.55, bowl, 0.75
             )
@@ -1896,7 +1984,7 @@ for (const lane of trafficLanes) {
         .addScaledVector(lane.direction, 2.1);
 
     const signPosition = stopPosition.clone()
-        .addScaledVector(right, 4.2);
+        .addScaledVector(right, 3.1);
 
     const rotation = Math.atan2(
         -lane.direction.x,
@@ -1908,7 +1996,11 @@ for (const lane of trafficLanes) {
         signPosition.z,
         rotation
     );
-
+stopSignColliders.push({
+    x: signPosition.x,
+    z: signPosition.z,
+    radius: 0.12
+});
     // Painted stop line
 
     const stopLine = new THREE.Mesh(
@@ -2517,7 +2609,9 @@ function avoidNearbyCivilians(civilian, direction) {
         if (collidesWithBuilding(x, z, 0.55)) {
             return false;
         }
-
+        if (collidesWithStopSign(x, z, 0.55)) {
+    return false;
+        }
         if (collidesWithVehicle(
             x, npc.position.y, z, 0.55
         )) {
@@ -2866,7 +2960,7 @@ if (gameStarted) {
     updateBowlImpact(delta);
 }
 
-   const move = new THREE.Vector3();
+const move = new THREE.Vector3();
 
 if (!bowlStunned) {
     if (keys.KeyW || keys.ArrowUp) move.z -= 1;
@@ -2874,6 +2968,13 @@ if (!bowlStunned) {
     if (keys.KeyA || keys.ArrowLeft) move.x -= 1;
     if (keys.KeyD || keys.ArrowRight) move.x += 1;
 }
+
+// ROTATE MOVEMENT RELATIVE TO CAMERA
+
+move.applyAxisAngle(
+    new THREE.Vector3(0, 1, 0),
+    cameraYaw
+);
 
 const moving = move.lengthSq() > 0;
 
@@ -2994,16 +3095,75 @@ if (staminaPercent > 50) {
         ? Math.abs(Math.sin(walkTime)) * 0.035
         : 0;
     }
-    // CAMERA TRACKING
-    const desiredCameraPosition = bowl.position.clone().add(cameraOffset);
+// THIRD-PERSON ORBIT CAMERA
 
-    camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-4 * delta));
+const cameraTarget = bowl.position.clone();
 
-    camera.lookAt(
-        bowl.position.x,
-        bowl.position.y + 0.8,
-        bowl.position.z
+cameraTarget.y += 0.8;
+
+const orbitOffset = new THREE.Vector3(
+
+    Math.sin(cameraYaw) *
+    Math.cos(cameraPitch) *
+    cameraDistance,
+
+    Math.sin(cameraPitch) *
+    cameraDistance,
+
+    Math.cos(cameraYaw) *
+    Math.cos(cameraPitch) *
+    cameraDistance
+);
+
+// CAMERA COLLISION
+
+const rayDirection = orbitOffset.clone().normalize();
+
+cameraRay.set(cameraTarget, rayDirection);
+
+let allowedDistance = cameraDistance;
+
+for (const box of buildingColliders) {
+
+    const intersection = cameraRay.intersectBox(
+        box,
+        cameraHitPoint
     );
+
+    if (intersection) {
+
+        const distance =
+            cameraTarget.distanceTo(intersection);
+
+        allowedDistance = Math.min(
+            allowedDistance,
+            Math.max(0.1, distance - 0.4)
+        );
+    }
+}
+
+const desiredCameraPosition = cameraTarget.clone()
+    .addScaledVector(rayDirection, allowedDistance);
+
+// Immediately move closer when obstructed.
+// Smoothly move outward when space becomes available.
+
+const currentDistance =
+    camera.position.distanceTo(cameraTarget);
+
+const smoothedDistance =
+    allowedDistance < currentDistance
+        ? allowedDistance
+        : THREE.MathUtils.lerp(
+            currentDistance,
+            allowedDistance,
+            1 - Math.exp(-8 * delta)
+        );
+
+camera.position.copy(cameraTarget)
+    .addScaledVector(rayDirection, smoothedDistance);
+
+camera.lookAt(cameraTarget);
 
     statusText.textContent = moving
         ? 'THE BOWL IS ON THE MOVE!'
@@ -3031,7 +3191,7 @@ playButton.addEventListener('click', () => {
 
     gameStarted = true;
     playButton.disabled = true;
-
+    renderer.domElement.requestPointerLock();
     console.log('Starting Double Danish Dash!');
     console.log('Selected difficulty:', selectedDifficulty);
 
