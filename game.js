@@ -853,8 +853,85 @@ function createFacialHair(head, style, color) {
     }
 }
 
-function createNPC(x, z, gender = randomChoice(npcGenders)) {
+// CHEF HAT
+
+function createChefHat(head) {
+
+    const hat = new THREE.Group();
+
+    const hatMaterial =
+        new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.9
+        });
+
+    // Lower hat band
+
+    const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.35,
+            0.34,
+            0.28,
+            24
+        ),
+        hatMaterial
+    );
+
+    band.position.y = 0.36;
+    band.castShadow = true;
+
+    hat.add(band);
+
+    // Puffy upper section
+
+    const crown = new THREE.Mesh(
+        new THREE.SphereGeometry(0.39, 24, 16),
+        hatMaterial
+    );
+
+    crown.scale.set(1, 0.85, 1);
+    crown.position.y = 0.62;
+    crown.castShadow = true;
+
+    hat.add(crown);
+
+    // Individual puffs
+
+    for (let i = 0; i < 6; i++) {
+
+        const angle = i / 6 * Math.PI * 2;
+
+        const puff = new THREE.Mesh(
+            new THREE.SphereGeometry(
+                0.19, 16, 12
+            ),
+            hatMaterial
+        );
+
+        puff.position.set(
+            Math.cos(angle) * 0.25,
+            0.65,
+            Math.sin(angle) * 0.25
+        );
+
+        puff.castShadow = true;
+
+        hat.add(puff);
+    }
+
+    head.add(hat);
+}
+
+function createNPC(
+    x,
+    z,
+    gender = randomChoice(npcGenders),
+    role = "civilian"
+) {
     const npc = new THREE.Group();
+    const isChef = role === "chef";
+
+npc.userData.role = role;
 
 //const hairStyle = "maleLong";
 const hairStyle = randomChoice(gender === "male" ? maleHairStyles : femaleHairStyles);
@@ -869,10 +946,16 @@ npc.userData.hairStyle = hairStyle;
 npc.userData.hairColor = hairColor;
 npc.userData.facialHair = facialHair;
 
+
 // NPC TORSO
 const torsoGeometry = new THREE.BoxGeometry(0.8, 1.0, 0.5);
 
-const torsoMaterial = randomChoice(shirtMaterials);
+const torsoMaterial = isChef
+    ? new THREE.MeshStandardMaterial({
+        color: 0xf5f5f5,
+        roughness: 0.8
+    })
+    : randomChoice(shirtMaterials);
 
 const torso = new THREE.Mesh(torsoGeometry, torsoMaterial);
 
@@ -880,6 +963,39 @@ torso.position.y = 1.4;
 torso.castShadow = true;
 
 npc.add(torso);
+// CHEF COAT DETAILS
+
+if (isChef) {
+
+    const buttonGeometry =
+        new THREE.SphereGeometry(
+            0.035, 12, 8
+        );
+
+    const buttonMaterial =
+        new THREE.MeshStandardMaterial({
+            color: 0x222222
+        });
+
+    for (const x of [-0.14, 0.14]) {
+
+        for (let i = 0; i < 4; i++) {
+
+            const button = new THREE.Mesh(
+                buttonGeometry,
+                buttonMaterial
+            );
+
+            button.position.set(
+                x,
+                0.30 - i * 0.19,
+                0.25
+            );
+
+            torso.add(button);
+        }
+    }
+}
 
 // NPC HEAD
 const headGeometry = new THREE.SphereGeometry(0.32, 24, 16);
@@ -895,7 +1011,13 @@ head.position.y = 2.22;
 head.castShadow = true;
 
 npc.add(head);
-createHair(head, hairStyle, hairColor);
+
+if (isChef) {
+    createChefHat(head);
+} else {
+    createHair(head, hairStyle, hairColor);
+}
+
 createFacialHair(head, facialHair, hairColor);
 
 // NPC EYES
@@ -927,7 +1049,12 @@ head.add(mouth);
 // NPC LEGS
 const legGeometry = new THREE.BoxGeometry(0.28, 0.98, 0.32);
 legGeometry.translate(0, -0.49, 0);
-const pantsMaterial = randomChoice(pantsMaterials);
+const pantsMaterial = isChef
+    ? new THREE.MeshStandardMaterial({
+        color: 0x252525,
+        roughness: 0.9
+    })
+    : randomChoice(pantsMaterials);
 
 // LEFT LEG
 const leftLeg = new THREE.Mesh(legGeometry, pantsMaterial);
@@ -958,7 +1085,9 @@ rightArm.castShadow = true;
 npc.add(rightArm);
 
 // NPC SHIRT SLEEVES
-const sleeveLength = 0.85 * 0.25;
+const sleeveLength = isChef
+    ? 0.75
+    : 0.85 * 0.25;
 
 const sleeveGeometry = new THREE.BoxGeometry(
     0.26,
@@ -1171,6 +1300,54 @@ for (let i = 0; i < civilianCount; i++) {
     impactSpin: new THREE.Vector3()
 });
 }
+
+// CHEF SPAWNING
+
+const chefs = [];
+const chefCount = 4;
+
+for (let i = 0; i < chefCount; i++) {
+
+    const previousWaypoint = i * 4 + 3;
+
+    const spawnPoint =
+        npcWaypoints[previousWaypoint].position;
+
+    const npc = createNPC(
+        spawnPoint.x,
+        spawnPoint.z,
+        "male",
+        "chef"
+    );
+
+    npc.position.copy(spawnPoint);
+
+    chefs.push({
+
+        npc: npc,
+
+        previousWaypoint: previousWaypoint,
+
+        currentWaypoint: randomChoice(
+            npcWaypoints[previousWaypoint].neighbors
+        ),
+
+        walkSpeed: 2.5,
+        runSpeed: 7.5,
+
+        detectionRadius: 15,
+
+        state: "wander",
+
+        stunTimer: 0,
+
+        impactVelocity: new THREE.Vector3(),
+        impactSpin: new THREE.Vector3()
+
+    });
+}
+
+console.log("Chefs spawned:", chefs.length);
 
 /* ========================================
    DOUBLE DANISH DASH: REAL BOWL STRIPES
@@ -2430,7 +2607,7 @@ function getCrosswalkJunction(crosswalk) {
 
 function pedestriansHaveRightOfWay(junction) {
 
-    return civilians.some(civilian => {
+    return [...civilians, ...chefs].some(civilian => {
 
         const crosswalk =
             getCivilianCrosswalk(civilian);
@@ -2742,7 +2919,7 @@ function updateBowlImpact(delta) {
 }
 
 function avoidNearbyCivilians(civilian, direction) {
-
+const pedestrians = [...civilians, ...chefs];
     const npc = civilian.npc;
     const detectionDistance = 2.5;
     const lookAhead = 1.3;
@@ -2773,7 +2950,7 @@ function avoidNearbyCivilians(civilian, direction) {
             return false;
         }
 
-        for (const other of civilians) {
+        for (const other of pedestrians) {
 
             if (other === civilian) continue;
             if (other.state === "stunned") continue;
@@ -2790,7 +2967,7 @@ function avoidNearbyCivilians(civilian, direction) {
 
     let pedestrianAhead = false;
 
-    for (const other of civilians) {
+    for (const other of pedestrians) {
 
         if (other === civilian) continue;
         if (other.state === "stunned") continue;
@@ -2840,6 +3017,130 @@ function avoidNearbyCivilians(civilian, direction) {
     return new THREE.Vector3(0, 0, 0);
 }
 
+// CHEF PATROL MOVEMENT
+
+function updateChef(chef, delta, time) {
+
+    const npc = chef.npc;
+
+    const nearbyCharacters = [
+
+        { object: bowl, radius: 0.75 },
+
+        ...[...civilians, ...chefs]
+            .filter(other =>
+                other !== chef &&
+                other.state !== "stunned"
+            )
+            .map(other => ({
+                object: other.npc,
+                radius: 0.55
+            }))
+    ];
+
+    // CROSSWALK RIGHT OF WAY
+
+    const activeCrosswalk =
+        getCivilianCrosswalk(chef);
+
+    if (activeCrosswalk) {
+
+        const junction =
+            getCrosswalkJunction(activeCrosswalk);
+
+        if (junction && junction.occupiedBy !== null) {
+
+            npc.userData.leftLeg.rotation.x = 0;
+            npc.userData.rightLeg.rotation.x = 0;
+
+            npc.userData.leftArm.rotation.x = 0;
+            npc.userData.rightArm.rotation.x = 0;
+
+            return;
+        }
+    }
+
+    // PATROL TARGET
+
+    const previousPosition = npc.position.clone();
+
+    const target =
+        npcWaypoints[chef.currentWaypoint].position;
+
+    const direction = target.clone()
+        .sub(npc.position);
+
+    direction.y = 0;
+
+    const distance = direction.length();
+
+    const step = chef.walkSpeed * delta;
+
+    if (distance > 0.001) {
+
+        direction.normalize();
+
+        const travel = Math.min(step, distance);
+
+        const steeredDirection =
+            avoidNearbyCivilians(chef, direction);
+
+        moveWithCollision(
+            npc,
+            steeredDirection.x * travel,
+            steeredDirection.z * travel,
+            0.55,
+            nearbyCharacters
+        );
+
+        if (steeredDirection.lengthSq() > 0) {
+
+            npc.rotation.y = Math.atan2(
+                steeredDirection.x,
+                steeredDirection.z
+            );
+        }
+    }
+
+    // SELECT NEXT WAYPOINT
+
+    if (npc.position.distanceTo(target) < 0.001) {
+
+        const neighbors =
+            npcWaypoints[chef.currentWaypoint].neighbors;
+
+        const options = neighbors.filter(
+            index => index !== chef.previousWaypoint
+        );
+
+        const nextWaypoint = randomChoice(
+            options.length > 0 ? options : neighbors
+        );
+
+        chef.previousWaypoint =
+            chef.currentWaypoint;
+
+        chef.currentWaypoint = nextWaypoint;
+    }
+
+    // CHEF WALKING ANIMATION
+
+    const actuallyMoving =
+        npc.position.distanceToSquared(
+            previousPosition
+        ) > 0.000001;
+
+    const swing = actuallyMoving
+        ? Math.sin(time * 10) * 0.5
+        : 0;
+
+    npc.userData.leftLeg.rotation.x = swing;
+    npc.userData.rightLeg.rotation.x = -swing;
+
+    npc.userData.leftArm.rotation.x = -swing * 0.7;
+    npc.userData.rightArm.rotation.x = swing * 0.7;
+}
+
 function animate() {
     requestAnimationFrame(animate);
 
@@ -2851,10 +3152,11 @@ if (gameStarted) {
     for (const civilian of civilians) {
 
         const npc = civilian.npc;
-        const nearbyCharacters = [
+       const nearbyCharacters = [
+
     { object: bowl, radius: 0.75 },
 
-    ...civilians
+    ...[...civilians, ...chefs]
         .filter(other =>
             other !== civilian &&
             other.state !== "stunned"
@@ -3090,6 +3392,16 @@ const swing = actuallyMoving
     }
 }
 
+// CHEF MOVEMENT
+
+if (gameStarted) {
+
+    for (const chef of chefs) {
+
+        updateChef(chef, delta, time);
+    }
+}
+
 // VEHICLE MOVEMENT
 
 if (gameStarted) {
@@ -3169,12 +3481,11 @@ moveWithCollision(
     move.x * currentSpeed * delta,
     move.z * currentSpeed * delta,
     0.75,
-    civilians.map(civilian => ({
-        object: civilian.npc,
+    [...civilians, ...chefs].map(character => ({
+        object: character.npc,
         radius: 0.55
     }))
 );
-
         bowl.rotation.y = Math.atan2(move.x, move.z);
         walkTime += delta * (isSprinting ? 21.6 : 12);
     }
