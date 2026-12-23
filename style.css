@@ -418,3 +418,204 @@ body {
     background: #39d353;
     transition: background-color 0.2s;
 }
+
+/* =========================
+   GAME OVER SCREEN
+========================= */
+
+#gameOverScreen {
+
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    gap: 0;
+    padding: 0;
+    box-sizing: border-box;
+
+    background: rgba(0, 0, 0, 0.95);
+
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+
+    transition:
+        opacity 1.5s ease-in-out,
+        visibility 1.5s;
+}
+
+#gameOverScreen.visible {
+
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+
+/* GAME OVER TITLE */
+
+.game-over-title {
+
+    position: absolute;
+
+    top: 6%;
+    left: 5%;
+    right: 5%;
+
+    z-index: 2;
+
+    display: flex;
+    justify-content: space-between;
+
+    font-family: "GubyBamBam", sans-serif;
+
+    font-size: clamp(42px, 9vw, 120px);
+
+    color: #ffcf61;
+
+    text-align: center;
+
+    text-shadow:
+        3px 4px 0 #9b431b,
+        5px 7px 0 #000;
+
+    line-height: 0.95;
+}
+
+.game-over-word {
+
+    display: flex;
+    justify-content: center;
+
+    padding: 12px 0;
+}
+
+/* CORNER TITLE ANGLES */
+
+.game-over-word:first-child {
+    transform: rotate(-30deg);
+}
+
+.game-over-word:last-child {
+    transform: rotate(30deg);
+}
+
+.game-over-word span {
+
+    display: inline-block;
+}
+
+
+/* INVISIBLE RAINBOW */
+
+.game-over-word span:nth-child(1) {
+
+    transform:
+        translateY(12px)
+        rotate(-22deg);
+}
+
+.game-over-word span:nth-child(2) {
+
+    transform:
+        translateY(-4px)
+        rotate(-7deg);
+}
+
+.game-over-word span:nth-child(3) {
+
+    transform:
+        translateY(-4px)
+        rotate(7deg);
+}
+
+.game-over-word span:nth-child(4) {
+
+    transform:
+        translateY(12px)
+        rotate(22deg);
+}
+
+
+/* GAME OVER ARTWORK */
+
+#gameOverImage {
+
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    object-fit: fill;
+
+    opacity: 0;
+
+    transition: opacity 2s ease-in-out;
+}
+
+#gameOverScreen.visible #gameOverImage {
+
+    opacity: 1;
+}
+
+
+/* GAME OVER BUTTONS */
+
+.game-over-buttons {
+
+    position: absolute;
+
+    bottom: 5%;
+    left: 5%;
+    right: 5%;
+
+    z-index: 2;
+
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+
+    gap: 10px;
+
+    opacity: 0;
+    pointer-events: none;
+
+    transition: opacity 0.8s ease;
+}
+
+#gameOverScreen.visible .game-over-buttons {
+
+    opacity: 1;
+    pointer-events: auto;
+
+    transition-delay: 1.8s;
+}
+
+.game-over-buttons button {
+
+    font-family: "GubyBamBam", sans-serif;
+
+    font-size: 24px;
+
+    padding: 10px 30px;
+
+    background: #ffcf61;
+    color: #301a0c;
+
+    border: 3px solid #9b431b;
+    border-radius: 10px;
+
+    cursor: pointer;
+
+    transition: transform 0.2s ease;
+}
+
+.game-over-buttons button:hover {
+
+    transform: scale(1.08);
+}

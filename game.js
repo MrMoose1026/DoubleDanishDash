@@ -339,12 +339,25 @@ function moveWithCollision(object, dx, dz, radius, others = []) {
         for (const other of others) {
             if (other.object === object) continue;
 
-            if (collidesWithCharacter(
-                x, z, radius,
-                other.object, other.radius
-            )) {
-                return true;
-            }
+          if (collidesWithCharacter(
+    x, z, radius,
+    other.object, other.radius
+)) {
+
+    const currentDistance = Math.hypot(
+        object.position.x - other.object.position.x,
+        object.position.z - other.object.position.z
+    );
+
+    const nextDistance = Math.hypot(
+        x - other.object.position.x,
+        z - other.object.position.z
+    );
+
+    if (nextDistance <= currentDistance) {
+        return true;
+    }
+}
         }
 
         return false;
@@ -1308,7 +1321,7 @@ const chefCount = 4;
 
 for (let i = 0; i < chefCount; i++) {
 
-    const previousWaypoint = i * 4 + 3;
+const previousWaypoint = 10 + i;
 
     const spawnPoint =
         npcWaypoints[previousWaypoint].position;
@@ -2385,7 +2398,7 @@ if (object === bowl && bowlStunned &&
     return;
 }
 
-const civilian = civilians.find(
+const civilian = [...civilians, ...chefs].find(
     c => c.npc === object
 );
 
@@ -3022,7 +3035,76 @@ const pedestrians = [...civilians, ...chefs];
 function updateChef(chef, delta, time) {
 
     const npc = chef.npc;
+// STUNNED CHEF
 
+if (chef.state === "stunned") {
+
+    chef.stunTimer -= delta;
+
+    if (
+        npc.position.y > 0.12 ||
+        chef.impactVelocity.y > 0
+    ) {
+
+        chef.impactVelocity.y -= 18 * delta;
+
+        moveWithCollision(
+            npc,
+            chef.impactVelocity.x * delta,
+            chef.impactVelocity.z * delta,
+            0.55
+        );
+
+        npc.position.y +=
+            chef.impactVelocity.y * delta;
+
+        npc.rotation.x +=
+            chef.impactSpin.x * delta;
+
+        npc.rotation.y +=
+            chef.impactSpin.y * delta;
+
+        npc.rotation.z +=
+            chef.impactSpin.z * delta;
+
+        if (npc.position.y <= 0.12) {
+
+            npc.position.y = 0.12;
+
+            chef.impactVelocity.set(0, 0, 0);
+            chef.impactSpin.set(0, 0, 0);
+
+            npc.rotation.x = Math.PI / 2;
+            npc.rotation.z = 0;
+        }
+    }
+
+    // RELAX LIMBS DURING INCAPACITATION
+
+    npc.userData.leftLeg.rotation.x = 0;
+    npc.userData.rightLeg.rotation.x = 0;
+    npc.userData.leftArm.rotation.x = 0;
+    npc.userData.rightArm.rotation.x = 0;
+
+    // RETURN TO DUTY
+
+    if (chef.stunTimer <= 0) {
+
+        npc.rotation.x = 0;
+        npc.rotation.z = 0;
+
+        npc.position.y = 0.12;
+
+        chef.state = "recover";
+
+        chef.currentWaypoint =
+            findNearestWaypoint(npc.position);
+
+        chef.previousWaypoint = -1;
+    }
+
+    return;
+}
     const nearbyCharacters = [
 
         { object: bowl, radius: 0.75 },
@@ -3037,7 +3119,87 @@ function updateChef(chef, delta, time) {
                 radius: 0.55
             }))
     ];
+// CHEF DETECTION AND PURSUIT
 
+const distanceToBowl = Math.hypot(
+    npc.position.x - bowl.position.x,
+    npc.position.z - bowl.position.z
+);
+
+const canSeeBowl =
+    distanceToBowl < chef.detectionRadius &&
+    hasLineOfSight(npc, bowl);
+
+if (selectedDifficulty === "burnt" || canSeeBowl) {
+
+    chef.state = "chase";
+
+} else if (chef.state === "chase") {
+
+    chef.state = "recover";
+
+    chef.currentWaypoint =
+        findNearestWaypoint(npc.position);
+
+    chef.previousWaypoint = -1;
+}
+
+// CHASE BEHAVIOR
+
+if (chef.state === "chase") {
+
+    const chaseSpeed =
+        selectedDifficulty === "undercooked"
+            ? chef.walkSpeed
+            : chef.runSpeed;
+
+    const direction = new THREE.Vector3(
+        bowl.position.x - npc.position.x,
+        0,
+        bowl.position.z - npc.position.z
+    ).normalize();
+
+    const steeredDirection =
+        avoidNearbyCivilians(chef, direction);
+
+    const previousPosition = npc.position.clone();
+
+    moveWithCollision(
+        npc,
+        steeredDirection.x * chaseSpeed * delta,
+        steeredDirection.z * chaseSpeed * delta,
+        0.55,
+        nearbyCharacters
+    );
+
+    npc.rotation.y = Math.atan2(
+        direction.x,
+        direction.z
+    );
+
+    const actuallyMoving =
+        npc.position.distanceToSquared(
+            previousPosition
+        ) > 0.000001;
+
+    const running =
+        selectedDifficulty !== "undercooked";
+
+    const swing = actuallyMoving
+        ? Math.sin(time * (running ? 18 : 10))
+            * (running ? 0.85 : 0.5)
+        : 0;
+
+    npc.userData.leftLeg.rotation.x = swing;
+    npc.userData.rightLeg.rotation.x = -swing;
+
+    // GLORIOUS ZOMBIE ARMS
+
+    npc.userData.leftArm.rotation.x = -Math.PI / 2;
+    npc.userData.rightArm.rotation.x = -Math.PI / 2;
+
+    return;
+}
     // CROSSWALK RIGHT OF WAY
 
     const activeCrosswalk =
@@ -3105,7 +3267,7 @@ function updateChef(chef, delta, time) {
     // SELECT NEXT WAYPOINT
 
     if (npc.position.distanceTo(target) < 0.001) {
-
+chef.state = "wander";
         const neighbors =
             npcWaypoints[chef.currentWaypoint].neighbors;
 
@@ -3141,9 +3303,99 @@ function updateChef(chef, delta, time) {
     npc.userData.rightArm.rotation.x = swing * 0.7;
 }
 
+// GAME OVER SYSTEM
+
+let gameOver = false;
+
+const gameOverScreen = document.createElement("div");
+
+gameOverScreen.id = "gameOverScreen";
+
+gameOverScreen.innerHTML = `
+    <div class="game-over-title">
+
+        <div class="game-over-word">
+            <span>G</span>
+            <span>A</span>
+            <span>M</span>
+            <span>E</span>
+        </div>
+
+        <div class="game-over-word">
+            <span>O</span>
+            <span>V</span>
+            <span>E</span>
+            <span>R</span>
+        </div>
+
+    </div>
+
+    <img
+        id="gameOverImage"
+        src="./Images/chefGameOver.png"
+        alt="Game Over"
+    >
+
+    <div class="game-over-buttons">
+
+        <button id="retryButton">
+            TRY AGAIN
+        </button>
+
+        <button id="returnMenuButton">
+            MAIN MENU
+        </button>
+
+    </div>
+`;
+
+document.body.appendChild(gameOverScreen);
+
+document.getElementById("retryButton")
+    .addEventListener("click", () => {
+
+        sessionStorage.setItem(
+            "retryDifficulty",
+            selectedDifficulty
+        );
+
+        window.location.reload();
+    });
+
+document.getElementById("returnMenuButton")
+    .addEventListener("click", () => {
+
+        sessionStorage.removeItem("retryDifficulty");
+
+        window.location.reload();
+    });
+
+function triggerGameOver(captureType) {
+
+    if (gameOver) return;
+
+    gameOver = true;
+    gameStarted = false;
+
+    document.exitPointerLock();
+
+    staminaHUD.style.display = "none";
+    gameAnnouncement.hidden = true;
+
+    if (captureType === "chef") {
+
+        document.getElementById("gameOverImage").src =
+            "./Images/chefGameOver.png";
+    }
+
+    gameOverScreen.classList.add("visible");
+
+    console.log("Game over:", captureType);
+}
+
 function animate() {
     requestAnimationFrame(animate);
-
+    if (gameOver) return;
     const delta = Math.min(clock.getDelta(), 0.05);
     const time = clock.elapsedTime;
 
@@ -3422,7 +3674,7 @@ if (
 
 resolveVehicleOverlap(vehicle, bowl, 0.75);
 
-for (const civilian of civilians) {
+for (const civilian of [...civilians, ...chefs]) {
 
     if (
         vehicle.speed > 2 &&
@@ -3653,6 +3905,35 @@ camera.lookAt(cameraTarget);
         : 'A bowl. A dream. Two Danishes.';
 
     renderer.render(scene, camera);
+    // CHEF CAPTURE DETECTION
+
+if (gameStarted && !gameOver) {
+
+    for (const chef of chefs) {
+
+        if (chef.state !== "chase") continue;
+
+        const distanceToBowl = Math.hypot(
+            chef.npc.position.x - bowl.position.x,
+            chef.npc.position.z - bowl.position.z
+        );
+
+        const heightDifference = Math.abs(
+            chef.npc.position.y - bowl.position.y
+        );
+
+        if (
+            distanceToBowl <= 1.5 &&
+            heightDifference <= 1.2 &&
+            hasLineOfSight(chef.npc, bowl)
+        ) {
+
+            triggerGameOver("chef");
+
+            break;
+        }
+    }
+}
 }
 
 // WINDOW RESIZING
@@ -3689,5 +3970,17 @@ playButton.addEventListener('click', () => {
         gameAnnouncement.hidden = true;
     }, 3000);
 });
+// RESTORE DIFFICULTY ON RETRY
 
+const retryDifficulty =
+    sessionStorage.getItem("retryDifficulty");
+
+if (retryDifficulty) {
+
+    sessionStorage.removeItem("retryDifficulty");
+
+    selectedDifficulty = retryDifficulty;
+
+    playButton.textContent = "TRY AGAIN";
+}
 animate();
