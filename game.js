@@ -3767,6 +3767,408 @@ function createEggsMesh() {
     return eggs;
 }
 
+function createButterMesh() {
+    const butter = new THREE.Group();
+
+    const butterMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffdf78,
+        roughness: 0.65
+    });
+
+    const stick = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.38, 0.42),
+        butterMaterial
+    );
+
+    butter.add(stick);
+
+    return butter;
+}
+
+function createIcingMesh() {
+    const icing = new THREE.Group();
+
+    const bagMaterial = new THREE.MeshStandardMaterial({
+        color: 0xfff5e8,
+        roughness: 0.8
+    });
+
+    const metalMaterial = new THREE.MeshStandardMaterial({
+        color: 0xbfc5cc,
+        metalness: 0.65,
+        roughness: 0.3
+    });
+
+    // MAIN PIPING BAG
+    const bag = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.34,
+            0.075,
+            0.85,
+            24
+        ),
+        bagMaterial
+    );
+
+    bag.position.y = 0.05;
+    icing.add(bag);
+
+    // ROUNDED UPPER SECTION
+    const shoulder = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 24, 16),
+        bagMaterial
+    );
+
+    shoulder.scale.y = 0.55;
+    shoulder.position.y = 0.475;
+
+    icing.add(shoulder);
+
+    // TWISTED NECK
+    const neck = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.085,
+            0.12,
+            0.15,
+            12
+        ),
+        bagMaterial
+    );
+
+    neck.position.y = 0.67;
+    icing.add(neck);
+
+    // FOLDED BAG END
+    const foldedEnd = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.16, 0.09),
+        bagMaterial
+    );
+
+    foldedEnd.position.y = 0.8;
+    foldedEnd.rotation.z = 0.2;
+
+    icing.add(foldedEnd);
+
+    // METAL PIPING NOZZLE
+    const nozzle = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.085,
+            0.035,
+            0.22,
+            16
+        ),
+        metalMaterial
+    );
+
+    nozzle.position.y = -0.485;
+    icing.add(nozzle);
+
+    // CENTER AND TILT THE PIPING BAG
+    const model = new THREE.Group();
+
+    icing.position.y = -0.15;
+    icing.rotation.z = -Math.PI / 6;
+
+    model.add(icing);
+
+    return model;
+}
+
+function createStrawberriesMesh() {
+    const strawberries = new THREE.Group();
+
+    const berryMaterial = new THREE.MeshStandardMaterial({
+        color: 0xe52b38,
+        roughness: 0.65
+    });
+
+    const seedMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffdc85,
+        roughness: 0.8
+    });
+
+    const leafMaterial = new THREE.MeshStandardMaterial({
+        color: 0x398c32,
+        roughness: 0.85
+    });
+
+    const stemMaterial = new THREE.MeshStandardMaterial({
+        color: 0x32752b,
+        roughness: 0.9
+    });
+
+    // STRAWBERRY BODY GEOMETRY
+    const berryGeometry = new THREE.SphereGeometry(
+        0.3, 24, 20
+    );
+
+    const positions = berryGeometry.attributes.position;
+
+    // TAPER THE LOWER HALF
+    for (let i = 0; i < positions.count; i++) {
+
+        const y = positions.getY(i);
+
+        const taper = 0.75 + (y / 0.3) * 0.25;
+
+        positions.setX(i, positions.getX(i) * taper);
+        positions.setZ(i, positions.getZ(i) * taper);
+        positions.setY(i, y * 1.35);
+    }
+
+    positions.needsUpdate = true;
+    berryGeometry.computeVertexNormals();
+
+    const seedGeometry = new THREE.SphereGeometry(
+        0.022, 8, 6
+    );
+
+    const leafGeometry = new THREE.SphereGeometry(
+        0.12, 12, 8
+    );
+
+    function createBerry() {
+        const berry = new THREE.Group();
+
+        const body = new THREE.Mesh(
+            berryGeometry,
+            berryMaterial
+        );
+
+        berry.add(body);
+
+        // STRAWBERRY SEEDS
+        for (let row = 0; row < 5; row++) {
+
+            const theta = 0.55 + row * 0.48;
+
+            const y = Math.cos(theta) * 0.3;
+
+            const taper = 0.75 + (y / 0.3) * 0.25;
+
+            const radius =
+                Math.sin(theta) * 0.3 * taper;
+
+            const seedCount = row === 4 ? 6 : 9;
+
+            for (let i = 0; i < seedCount; i++) {
+
+                const angle =
+                    i * Math.PI * 2 / seedCount +
+                    row * 0.3;
+
+                const seed = new THREE.Mesh(
+                    seedGeometry,
+                    seedMaterial
+                );
+
+                seed.scale.set(0.65, 1.15, 0.65);
+
+                seed.position.set(
+                    Math.cos(angle) * (radius + 0.006),
+                    y * 1.35,
+                    Math.sin(angle) * (radius + 0.006)
+                );
+
+                berry.add(seed);
+            }
+        }
+
+        // GREEN LEAVES
+        for (let i = 0; i < 5; i++) {
+
+            const angle = i * Math.PI * 2 / 5;
+
+            const leaf = new THREE.Mesh(
+                leafGeometry,
+                leafMaterial
+            );
+
+            leaf.scale.set(0.55, 0.15, 1.5);
+
+            leaf.position.set(
+                Math.sin(angle) * 0.095,
+                0.35,
+                Math.cos(angle) * 0.095
+            );
+
+            leaf.rotation.y = angle;
+
+            berry.add(leaf);
+        }
+
+        return berry;
+    }
+
+    // THREE STRAWBERRIES
+    const berryPositions = [
+        [-0.32, -0.08, 0.12],
+        [0.32, -0.08, 0.12],
+        [0, 0.02, -0.3]
+    ];
+
+    const stemJunction = new THREE.Vector3(
+        0, 0.68, -0.05
+    );
+
+    for (const position of berryPositions) {
+
+        const berry = createBerry();
+
+        berry.position.set(...position);
+
+        strawberries.add(berry);
+
+        // CONNECT EACH BERRY TO THE COMMON STEM
+        const stemStart = berry.position.clone();
+
+        stemStart.y += 0.37;
+
+        const stemDirection = stemJunction.clone()
+            .sub(stemStart);
+
+        const stem = new THREE.Mesh(
+            new THREE.CylinderGeometry(
+                0.025,
+                0.025,
+                stemDirection.length(),
+                8
+            ),
+            stemMaterial
+        );
+
+        stem.position.copy(stemStart)
+            .add(stemJunction)
+            .multiplyScalar(0.5);
+
+        stem.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            stemDirection.normalize()
+        );
+
+        strawberries.add(stem);
+    }
+
+    // COMMON UPPER STEM
+    const upperStem = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.025, 0.035, 0.2, 8
+        ),
+        stemMaterial
+    );
+
+    upperStem.position.copy(stemJunction);
+    upperStem.position.y += 0.1;
+    upperStem.rotation.z = -0.2;
+
+    strawberries.add(upperStem);
+
+    return strawberries;
+}
+
+function createCreamCheeseMesh() {
+    const creamCheese = new THREE.Group();
+
+    const foilMaterial = new THREE.MeshStandardMaterial({
+        color: 0xd5dbe0,
+        metalness: 0.45,
+        roughness: 0.4
+    });
+
+    const foldedFoilMaterial =
+        new THREE.MeshStandardMaterial({
+            color: 0xb9c1c9,
+            metalness: 0.4,
+            roughness: 0.45
+        });
+
+    // MAIN FOIL-WRAPPED BLOCK
+    const block = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.42, 0.65),
+        foilMaterial
+    );
+
+    creamCheese.add(block);
+
+    // FOLDED FOIL ENDS
+    for (const side of [-1, 1]) {
+
+        const endFold = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                0.045, 0.38, 0.59
+            ),
+            foldedFoilMaterial
+        );
+
+        endFold.position.x = side * 0.575;
+
+        creamCheese.add(endFold);
+    }
+
+    // FOIL SEAM UNDERNEATH
+    const seam = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.025, 0.09),
+        foldedFoilMaterial
+    );
+
+    seam.position.y = -0.215;
+
+    creamCheese.add(seam);
+
+    // CREAM CHEESE LABEL
+    const canvas = document.createElement("canvas");
+
+    canvas.width = 512;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#254d82";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 82px Arial";
+
+    ctx.fillText("CREAM", 256, 82);
+    ctx.fillText("CHEESE", 256, 174);
+
+    const labelMaterial = new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(canvas),
+        transparent: true,
+        depthWrite: false
+    });
+
+    // FRONT LABEL
+    const frontLabel = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.9, 0.36),
+        labelMaterial
+    );
+
+    frontLabel.position.z = 0.326;
+
+    creamCheese.add(frontLabel);
+
+    // BACK LABEL
+    const backLabel = frontLabel.clone();
+
+    backLabel.position.z = -0.326;
+    backLabel.rotation.y = Math.PI;
+
+    creamCheese.add(backLabel);
+
+    // TOP LABEL
+    const topLabel = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.95, 0.48),
+        labelMaterial
+    );
+
+    topLabel.rotation.x = -Math.PI / 2;
+    topLabel.position.y = 0.211;
+
+    creamCheese.add(topLabel);
+
+    return creamCheese;
+}
+
 function createIngredient(type, x, z) {
 
     const root = new THREE.Group();
@@ -3785,6 +4187,19 @@ function createIngredient(type, x, z) {
             break;
         case "eggs":
             model = createEggsMesh();
+            break;
+        case "butter":
+            model = createButterMesh();
+            break;
+
+        case "icing":
+            model = createIcingMesh();
+            break;
+        case "strawberries":
+            model = createStrawberriesMesh();
+            break;
+        case "creamCheese":
+            model = createCreamCheeseMesh();
             break;
 
         default:
@@ -3866,6 +4281,10 @@ createIngredient("flour", 7, -5);
 createIngredient("sugar", 7, -10);
 createIngredient("milk", 7, -15);
 createIngredient("eggs", 7, -20);
+createIngredient("butter", 7, -25);
+createIngredient("icing", 7, -30);
+createIngredient("strawberries", 7, -35);
+createIngredient("creamCheese", 7, -40);
 
 function animate() {
     requestAnimationFrame(animate);
