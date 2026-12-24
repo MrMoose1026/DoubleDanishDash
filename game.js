@@ -2931,7 +2931,11 @@ function updateBowlImpact(delta) {
     }
 }
 
-function avoidNearbyCivilians(civilian, direction) {
+function avoidNearbyCivilians(
+    civilian,
+    direction,
+    ignoreBowl = false
+) {
 const pedestrians = [...civilians, ...chefs];
     const npc = civilian.npc;
     const detectionDistance = 2.5;
@@ -2957,11 +2961,11 @@ const pedestrians = [...civilians, ...chefs];
             return false;
         }
 
-        if (collidesWithCharacter(
-            x, z, 0.55, bowl, 0.75
-        )) {
-            return false;
-        }
+        if (!ignoreBowl && collidesWithCharacter(
+    x, z, 0.55, bowl, 0.75
+)) {
+    return false;
+}
 
         for (const other of pedestrians) {
 
@@ -3160,7 +3164,7 @@ if (chef.state === "chase") {
     ).normalize();
 
     const steeredDirection =
-        avoidNearbyCivilians(chef, direction);
+        avoidNearbyCivilians(chef, direction, true);
 
     const previousPosition = npc.position.clone();
 
@@ -3393,11 +3397,484 @@ function triggerGameOver(captureType) {
     console.log("Game over:", captureType);
 }
 
+// INGREDIENT SYSTEM
+
+const ingredientRequirements = {
+    flour: 2,
+    sugar: 2,
+    icing: 2,
+    milk: 2,
+    eggs: 2,
+    butter: 2,
+    strawberries: 1,
+    creamCheese: 1
+};
+
+const ingredients = [];
+
+const collectedIngredients = {
+    flour: 0,
+    sugar: 0,
+    icing: 0,
+    milk: 0,
+    eggs: 0,
+    butter: 0,
+    strawberries: 0,
+    creamCheese: 0
+};
+
+const totalIngredients = Object.values(
+    ingredientRequirements
+).reduce((total, amount) => total + amount, 0);
+
+function createFlourMesh() {
+    const flour = new THREE.Group();
+
+    const paperMaterial = new THREE.MeshStandardMaterial({
+        color: 0xc9a477,
+        roughness: 0.95
+    });
+
+    // MAIN PAPER BAG
+    const bag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.85, 1.1, 0.5),
+        paperMaterial
+    );
+
+    flour.add(bag);
+
+    // FOLDED TOP
+    const fold = new THREE.Mesh(
+        new THREE.BoxGeometry(0.85, 0.16, 0.24),
+        paperMaterial
+    );
+
+    fold.position.set(0, 0.6, 0);
+    flour.add(fold);
+
+    // FLOUR LABEL
+    const canvas = document.createElement("canvas");
+
+    canvas.width = 512;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#59402b";
+    ctx.font = "bold 100px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText("FLOUR", 256, 128);
+
+    const labelTexture = new THREE.CanvasTexture(canvas);
+
+    const labelMaterial = new THREE.MeshBasicMaterial({
+        map: labelTexture,
+        transparent: true,
+        depthWrite: false
+    });
+
+    // FRONT LABEL
+    const frontLabel = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.78, 0.39),
+        labelMaterial
+    );
+
+    frontLabel.position.z = 0.251;
+    flour.add(frontLabel);
+
+    // BACK LABEL
+    const backLabel = frontLabel.clone();
+
+    backLabel.position.z = -0.251;
+    backLabel.rotation.y = Math.PI;
+
+    flour.add(backLabel);
+
+    return flour;
+}
+
+function createSugarMesh() {
+    const sugar = new THREE.Group();
+
+    const whiteMaterial = new THREE.MeshStandardMaterial({
+        color: 0xf5f5f5,
+        roughness: 0.9
+    });
+
+    const blueMaterial = new THREE.MeshStandardMaterial({
+        color: 0x2878c8,
+        roughness: 0.9
+    });
+
+    // WHITE UPPER HALF
+    const upperBag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.55, 0.48),
+        whiteMaterial
+    );
+
+    upperBag.position.y = 0.275;
+    sugar.add(upperBag);
+
+    // BLUE LOWER HALF
+    const lowerBag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.55, 0.48),
+        blueMaterial
+    );
+
+    lowerBag.position.y = -0.275;
+    sugar.add(lowerBag);
+
+    // FOLDED TOP
+    const fold = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.14, 0.22),
+        whiteMaterial
+    );
+
+    fold.position.y = 0.6;
+    sugar.add(fold);
+
+    // SUGAR LABEL
+    const canvas = document.createElement("canvas");
+
+    canvas.width = 512;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#195b9e";
+    ctx.font = "bold 100px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText("SUGAR", 256, 128);
+
+    const labelTexture = new THREE.CanvasTexture(canvas);
+
+    const labelMaterial = new THREE.MeshBasicMaterial({
+        map: labelTexture,
+        transparent: true,
+        depthWrite: false
+    });
+
+    // FRONT LABEL
+    const frontLabel = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.74, 0.37),
+        labelMaterial
+    );
+
+    frontLabel.position.set(0, 0.275, 0.241);
+    sugar.add(frontLabel);
+
+    // BACK LABEL
+    const backLabel = frontLabel.clone();
+
+    backLabel.position.z = -0.241;
+    backLabel.rotation.y = Math.PI;
+
+    sugar.add(backLabel);
+
+    return sugar;
+}
+
+function createMilkMesh() {
+    const milk = new THREE.Group();
+
+    const whiteMaterial = new THREE.MeshStandardMaterial({
+        color: 0xf5f5f5,
+        roughness: 0.85
+    });
+
+    const blueMaterial = new THREE.MeshStandardMaterial({
+        color: 0x398dcc,
+        roughness: 0.85
+    });
+
+    // MAIN CARTON
+    const carton = new THREE.Mesh(
+        new THREE.BoxGeometry(0.65, 0.95, 0.65),
+        whiteMaterial
+    );
+
+    milk.add(carton);
+
+    // BLUE BOTTOM SECTION
+    const bottom = new THREE.Mesh(
+        new THREE.BoxGeometry(0.652, 0.25, 0.652),
+        blueMaterial
+    );
+
+    bottom.position.y = -0.35;
+    milk.add(bottom);
+
+    // TRIANGULAR CARTON TOP
+    const roofShape = new THREE.Shape();
+
+    roofShape.moveTo(-0.325, 0);
+    roofShape.lineTo(0.325, 0);
+    roofShape.lineTo(0, 0.3);
+    roofShape.closePath();
+
+    const roofGeometry = new THREE.ExtrudeGeometry(
+        roofShape,
+        {
+            depth: 0.65,
+            bevelEnabled: false
+        }
+    );
+
+    roofGeometry.translate(0, 0, -0.325);
+
+    const roof = new THREE.Mesh(
+        roofGeometry,
+        whiteMaterial
+    );
+
+    roof.position.y = 0.475;
+    milk.add(roof);
+
+    // SEALED TOP RIDGE
+    const ridge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.07, 0.12, 0.65),
+        whiteMaterial
+    );
+
+    ridge.position.y = 0.81;
+    milk.add(ridge);
+
+    // MILK LABEL
+    const canvas = document.createElement("canvas");
+
+    canvas.width = 512;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#246da8";
+    ctx.font = "bold 120px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText("MILK", 256, 128);
+
+    const labelMaterial = new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(canvas),
+        transparent: true,
+        depthWrite: false
+    });
+
+    // LABELS ON ALL FOUR SIDES
+    for (let i = 0; i < 4; i++) {
+
+        const angle = i * Math.PI / 2;
+
+        const label = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.6, 0.3),
+            labelMaterial
+        );
+
+        label.position.set(
+            Math.sin(angle) * 0.326,
+            0.12,
+            Math.cos(angle) * 0.326
+        );
+
+        label.rotation.y = angle;
+
+        milk.add(label);
+    }
+
+    return milk;
+}
+
+function createEggsMesh() {
+    const eggs = new THREE.Group();
+
+    const cardboardMaterial = new THREE.MeshStandardMaterial({
+        color: 0xb6ad91,
+        roughness: 1
+    });
+
+    const eggMaterial = new THREE.MeshStandardMaterial({
+        color: 0xfff5df,
+        roughness: 0.65
+    });
+
+    // CARTON BASE
+    const base = new THREE.Mesh(
+        new THREE.BoxGeometry(1.25, 0.18, 0.82),
+        cardboardMaterial
+    );
+
+    base.position.y = -0.15;
+    eggs.add(base);
+
+    // SIX EGGS: TWO ROWS OF THREE
+    for (let row = 0; row < 2; row++) {
+
+        for (let col = 0; col < 3; col++) {
+
+            const x = (col - 1) * 0.4;
+            const z = (row - 0.5) * 0.4;
+
+            // INDIVIDUAL EGG HOLDER
+            const holder = new THREE.Mesh(
+                new THREE.CylinderGeometry(
+                    0.19,
+                    0.14,
+                    0.16,
+                    12
+                ),
+                cardboardMaterial
+            );
+
+            holder.position.set(x, -0.02, z);
+            eggs.add(holder);
+
+            // EGG
+            const egg = new THREE.Mesh(
+                new THREE.SphereGeometry(0.18, 16, 12),
+                eggMaterial
+            );
+
+            egg.scale.set(0.88, 1.35, 0.88);
+
+            egg.position.set(x, 0.22, z);
+
+            eggs.add(egg);
+        }
+    }
+
+    // OPEN CARTON LID
+    const lidPivot = new THREE.Group();
+
+    lidPivot.position.set(0, -0.06, -0.41);
+
+    const lid = new THREE.Mesh(
+        new THREE.BoxGeometry(1.25, 0.12, 0.82),
+        cardboardMaterial
+    );
+
+    lid.position.z = -0.41;
+
+    lidPivot.add(lid);
+
+    lidPivot.rotation.x = Math.PI / 3;
+
+    eggs.add(lidPivot);
+
+    return eggs;
+}
+
+function createIngredient(type, x, z) {
+
+    const root = new THREE.Group();
+
+    let model;
+
+    switch (type) {
+        case "flour":
+            model = createFlourMesh();
+            break;
+        case "sugar":
+            model = createSugarMesh();
+            break;
+        case "milk":
+            model = createMilkMesh();
+            break;
+        case "eggs":
+            model = createEggsMesh();
+            break;
+
+        default:
+            console.warn("Unknown ingredient:", type);
+            return;
+    }
+
+    const hoverHeight = 1.15;
+
+    model.position.y = hoverHeight;
+
+    root.add(model);
+
+    // EXPANDING BLUE RING
+    const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.85, 0.92, 64),
+        new THREE.MeshBasicMaterial({
+            color: 0x80dfff,
+            transparent: true,
+            opacity: 0.55,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        })
+    );
+
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.035;
+
+    root.add(ring);
+
+    root.position.set(x, 0, z);
+
+    scene.add(root);
+
+    ingredients.push({
+        type: type,
+        root: root,
+        model: model,
+        ring: ring,
+        hoverHeight: hoverHeight,
+        collected: false
+    });
+}
+
+function updateIngredients(time) {
+
+    for (const ingredient of ingredients) {
+
+        if (ingredient.collected) continue;
+
+        // SLOW ROTATION
+        ingredient.model.rotation.y =
+            time * (Math.PI * 2 / 12);
+
+        // GENTLE BOBBING
+        ingredient.model.position.y =
+            ingredient.hoverHeight +
+            Math.sin(time * Math.PI * 2 / 3.5) * 0.15;
+
+        // EXPANDING RING
+        const pulse = (time % 3) / 3;
+
+        const ringScale = 0.65 + pulse * 1.65;
+
+        ingredient.ring.scale.set(
+            ringScale,
+            ringScale,
+            1
+        );
+
+        ingredient.ring.material.opacity =
+            0.55 * (1 - pulse);
+    }
+}
+
+// TEMPORARY INGREDIENT TEST SPAWN
+
+createIngredient("flour", 7, -5);
+createIngredient("sugar", 7, -10);
+createIngredient("milk", 7, -15);
+createIngredient("eggs", 7, -20);
+
 function animate() {
     requestAnimationFrame(animate);
     if (gameOver) return;
     const delta = Math.min(clock.getDelta(), 0.05);
     const time = clock.elapsedTime;
+    if (gameStarted) {
+    updateIngredients(time);
+}
 
 // NPC MOVEMENT
 if (gameStarted) {
