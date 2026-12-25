@@ -2845,6 +2845,7 @@ function hitBowl(vehicle) {
 
     bowlStunned = true;
     bowlStunTimer = 2;
+    dropAllIngredients();
 
     const forward = new THREE.Vector3(0, 0, 1);
 
@@ -4245,13 +4246,14 @@ function createIngredient(type, x, z) {
     scene.add(root);
 
     ingredients.push({
-        type: type,
-        root: root,
-        model: model,
-        ring: ring,
-        hoverHeight: hoverHeight,
-        collected: false
-    });
+    type: type,
+    root: root,
+    model: model,
+    ring: ring,
+    hoverHeight: hoverHeight,
+    spawnPosition: root.position.clone(),
+    collected: false
+});
 }
 
 function updateIngredients(time) {
@@ -4283,6 +4285,127 @@ function updateIngredients(time) {
         ingredient.ring.material.opacity =
             0.55 * (1 - pulse);
     }
+}
+
+// =========================
+// INGREDIENT SPILL
+// =========================
+
+function dropAllIngredients() {
+
+    if (collectedCount === 0) return;
+
+    const droppedIngredients = ingredients.filter(
+        ingredient => ingredient.collected
+    );
+
+    const droppedPositions = [];
+
+    const impactPosition = bowl.position.clone();
+
+    for (let i = 0; i < droppedIngredients.length; i++) {
+
+        const ingredient = droppedIngredients[i];
+
+        let validPosition = false;
+
+        // FIND A SAFE DROP LOCATION
+
+        for (let attempt = 0; attempt < 40; attempt++) {
+
+            const angle =
+                Math.random() * Math.PI * 2;
+
+            const distance =
+                THREE.MathUtils.randFloat(3, 8);
+
+            const x =
+                impactPosition.x +
+                Math.cos(angle) * distance;
+
+            const z =
+                impactPosition.z +
+                Math.sin(angle) * distance;
+
+            // KEEP INGREDIENTS ON THE MAP
+
+            if (
+                Math.abs(x) > 98 ||
+                Math.abs(z) > 98
+            ) continue;
+
+            // AVOID OBSTACLES
+
+            if (
+                collidesWithBuilding(x, z, 1) ||
+                collidesWithStopSign(x, z, 1) ||
+                collidesWithVehicle(x, 0, z, 1)
+            ) continue;
+
+            // PREVENT INGREDIENT OVERLAP
+
+            const overlaps = droppedPositions.some(
+                position =>
+                    Math.hypot(
+                        x - position.x,
+                        z - position.z
+                    ) < 2
+            ) || ingredients.some(
+                other =>
+                    !other.collected &&
+                    Math.hypot(
+                        x - other.root.position.x,
+                        z - other.root.position.z
+                    ) < 2
+            );
+
+            if (overlaps) continue;
+
+            ingredient.root.position.set(x, 0, z);
+
+            validPosition = true;
+            break;
+        }
+
+        // FALL BACK TO ORIGINAL SPAWN
+
+        if (!validPosition) {
+
+            ingredient.root.position.copy(
+                ingredient.spawnPosition
+            );
+        }
+
+        droppedPositions.push(
+            ingredient.root.position.clone()
+        );
+
+        ingredient.collected = false;
+        ingredient.root.visible = true;
+    }
+
+    // EMPTY INVENTORY
+
+    for (const type of Object.keys(collectedIngredients)) {
+
+        collectedIngredients[type] = 0;
+    }
+
+    collectedCount = 0;
+
+    // EMPTY BATTER IMMEDIATELY
+
+    batterFill = 0;
+    batter.visible = false;
+
+    // RESET HUD
+
+    updateIngredientHUD();
+
+    console.log(
+        `VEHICULAR BATTERSLAUGHTER: ` +
+        `${droppedIngredients.length} ingredients lost!`
+    );
 }
 
 function checkIngredientCollection() {
@@ -4583,6 +4706,71 @@ function updateIngredientHUD() {
 }
 
 updateIngredientHUD();
+
+// =========================
+// BOWL BATTER
+// =========================
+
+const batterMaterial = new THREE.MeshStandardMaterial({
+    color: 0xefcf91,
+    roughness: 0.65,
+    metalness: 0
+});
+
+const batter = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 48, 24),
+    batterMaterial
+);
+
+batter.visible = false;
+batter.receiveShadow = true;
+
+bowl.add(batter);
+
+let batterFill = 0;
+
+function updateBatter(delta) {
+
+    const targetFill =
+        collectedCount / totalIngredients;
+
+    batterFill = THREE.MathUtils.damp(
+        batterFill,
+        targetFill,
+        8,
+        delta
+    );
+
+    if (batterFill <= 0.001) {
+
+        batter.visible = false;
+        return;
+    }
+
+    batter.visible = true;
+
+    const fillHeight = THREE.MathUtils.lerp(
+        0.18,
+        0.76,
+        batterFill
+    );
+
+    const radius =
+        getBowlRadius(fillHeight) - 0.025;
+
+    batter.position.set(
+        0,
+        body.position.y +
+        fillHeight * body.scale.y,
+        0
+    );
+
+    batter.scale.set(
+        radius * body.scale.x,
+        0.045,
+        radius * body.scale.z
+    );
+}
 
 function animate() {
     requestAnimationFrame(animate);
@@ -5102,6 +5290,7 @@ camera.lookAt(cameraTarget);
 
 if (gameStarted) {
     checkIngredientCollection();
+    updateBatter(delta);
 }
     renderer.render(scene, camera);
     // CHEF CAPTURE DETECTION
