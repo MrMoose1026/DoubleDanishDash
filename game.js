@@ -3371,6 +3371,11 @@ document.getElementById("returnMenuButton")
 
         sessionStorage.removeItem("retryDifficulty");
 
+        sessionStorage.setItem(
+            "returnToMenu",
+            "true"
+        );
+
         window.location.reload();
     });
 
@@ -3384,6 +3389,7 @@ function triggerGameOver(captureType) {
     document.exitPointerLock();
 
     staminaHUD.style.display = "none";
+    ingredientHUD.hidden = true;
     gameAnnouncement.hidden = true;
 
     if (captureType === "chef") {
@@ -3426,6 +3432,10 @@ const collectedIngredients = {
 const totalIngredients = Object.values(
     ingredientRequirements
 ).reduce((total, amount) => total + amount, 0);
+
+let collectedCount = 0;
+
+const ingredientPickupRadius = 1.35;
 
 function createFlourMesh() {
     const flour = new THREE.Group();
@@ -4275,6 +4285,65 @@ function updateIngredients(time) {
     }
 }
 
+function checkIngredientCollection() {
+
+    if (!gameStarted || gameOver || bowlStunned) {
+        return;
+    }
+
+    for (const ingredient of ingredients) {
+
+        if (ingredient.collected) continue;
+
+        const distance = Math.hypot(
+            bowl.position.x - ingredient.root.position.x,
+            bowl.position.z - ingredient.root.position.z
+        );
+
+        const heightDifference = Math.abs(
+            bowl.position.y - ingredient.root.position.y
+        );
+
+        if (
+            distance <= ingredientPickupRadius &&
+            heightDifference <= 1.5
+        ) {
+
+            // PREVENT EXCESS COLLECTION
+            if (
+                collectedIngredients[ingredient.type] >=
+                ingredientRequirements[ingredient.type]
+            ) {
+                continue;
+            }
+
+            // MARK INGREDIENT AS COLLECTED
+            ingredient.collected = true;
+
+            // HIDE MODEL AND BLUE RING
+            ingredient.root.visible = false;
+
+            // UPDATE INVENTORY
+            collectedIngredients[ingredient.type]++;
+
+            collectedCount++;
+            updateIngredientHUD();
+
+            // TEMPORARY DEBUG OUTPUT
+            console.log(
+                `Collected ${ingredient.type}: ` +
+                `${collectedIngredients[ingredient.type]}/` +
+                `${ingredientRequirements[ingredient.type]}`
+            );
+
+            console.log(
+                `TOTAL INGREDIENTS: ` +
+                `${collectedCount}/${totalIngredients}`
+            );
+        }
+    }
+}
+
 // TEMPORARY INGREDIENT TEST SPAWN
 
 createIngredient("flour", 7, -5);
@@ -4285,6 +4354,235 @@ createIngredient("butter", 7, -25);
 createIngredient("icing", 7, -30);
 createIngredient("strawberries", 7, -35);
 createIngredient("creamCheese", 7, -40);
+       
+// SECOND SET OF BASE INGREDIENTS
+createIngredient("flour", -7, -5);
+createIngredient("sugar", -7, -10);
+createIngredient("milk", -7, -15);
+createIngredient("eggs", -7, -20);
+createIngredient("butter", -7, -25);
+createIngredient("icing", -7, -30);
+
+// INGREDIENT HUD ICON GENERATION
+
+function generateIngredientIcons() {
+
+    const icons = {};
+
+    const iconRenderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true
+    });
+
+    iconRenderer.setSize(128, 128);
+    iconRenderer.setPixelRatio(1);
+    iconRenderer.setClearColor(0x000000, 0);
+    iconRenderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const iconScene = new THREE.Scene();
+
+    const iconCamera = new THREE.OrthographicCamera(
+        -1, 1, 1, -1, 0.1, 100
+    );
+
+    // MATCH THE GAME'S LIGHTING
+
+    iconScene.add(
+        new THREE.HemisphereLight(
+            0xffffff,
+            0x776655,
+            2
+        )
+    );
+
+    const iconLight = new THREE.DirectionalLight(
+        0xffffff,
+        3
+    );
+
+    iconLight.position.set(-5, 10, 7);
+    iconScene.add(iconLight);
+
+    for (const type of Object.keys(ingredientRequirements)) {
+
+        const ingredient = ingredients.find(
+            item => item.type === type
+        );
+
+        if (!ingredient) continue;
+
+        // COPY THE MODEL WITHOUT ITS BLUE RING
+
+        const model = ingredient.model.clone(true);
+
+        model.position.set(0, 0, 0);
+        model.rotation.set(0, 0, 0);
+
+        iconScene.add(model);
+
+        // CENTER THE MODEL
+
+        const bounds = new THREE.Box3().setFromObject(model);
+
+        const center = bounds.getCenter(
+            new THREE.Vector3()
+        );
+
+        const size = bounds.getSize(
+            new THREE.Vector3()
+        );
+
+        model.position.sub(center);
+
+        // AUTOMATICALLY FIT THE MODEL INSIDE THE ICON
+
+        const extent = size.length() * 0.58;
+
+        iconCamera.left = -extent;
+        iconCamera.right = extent;
+        iconCamera.top = extent;
+        iconCamera.bottom = -extent;
+
+        iconCamera.position.set(3, 2, 5);
+        iconCamera.lookAt(0, 0, 0);
+        iconCamera.updateProjectionMatrix();
+
+        // CAPTURE THE TRANSPARENT IMAGE
+
+        iconRenderer.render(iconScene, iconCamera);
+
+        icons[type] = iconRenderer.domElement.toDataURL(
+            "image/png"
+        );
+
+        iconScene.remove(model);
+    }
+
+    // RELEASE THE TEMPORARY RENDERER
+
+    iconRenderer.dispose();
+    iconRenderer.forceContextLoss();
+
+    return icons;
+}
+
+// INGREDIENT HUD
+
+const ingredientIcons = generateIngredientIcons();
+
+const ingredientHUD = document.createElement("div");
+
+ingredientHUD.id = "ingredientHUD";
+ingredientHUD.hidden = true;
+
+ingredientHUD.innerHTML = `
+    <div id="ingredientHeader">
+        <span id="ingredientTitle">INGREDIENTS</span>
+        <span id="ingredientTotal">0 / 14</span>
+    </div>
+
+    <div id="ingredientProgressTrack">
+        <div id="ingredientProgressFill"></div>
+    </div>
+
+    <div id="ingredientGrid"></div>
+`;
+
+document.body.appendChild(ingredientHUD);
+
+const ingredientGrid = document.getElementById(
+    "ingredientGrid"
+);
+
+const ingredientTotal = document.getElementById(
+    "ingredientTotal"
+);
+
+const ingredientProgressFill = document.getElementById(
+    "ingredientProgressFill"
+);
+
+const ingredientSlots = {};
+
+const ingredientDisplayNames = {
+    flour: "Flour",
+    sugar: "Sugar",
+    milk: "Milk",
+    eggs: "Eggs",
+    butter: "Butter",
+    icing: "Icing",
+    strawberries: "Strawberries",
+    creamCheese: "Cream Cheese"
+};
+
+for (const type of Object.keys(ingredientDisplayNames)) {
+
+    const slot = document.createElement("div");
+
+    slot.className = "ingredientSlot empty";
+
+    slot.title = ingredientDisplayNames[type];
+
+    slot.innerHTML = `
+        <img
+            class="ingredientIcon"
+            src="${ingredientIcons[type]}"
+            alt="${ingredientDisplayNames[type]}"
+        >
+
+        <span class="ingredientQuantity">
+            0/${ingredientRequirements[type]}
+        </span>
+
+        <span class="ingredientCheck">&#10003;</span>
+    `;
+
+    ingredientGrid.appendChild(slot);
+
+    ingredientSlots[type] = {
+        element: slot,
+        quantity: slot.querySelector(
+            ".ingredientQuantity"
+        )
+    };
+}
+
+function updateIngredientHUD() {
+
+    ingredientTotal.textContent =
+        `${collectedCount} / ${totalIngredients}`;
+
+    const progress =
+        (collectedCount / totalIngredients) * 100;
+
+    ingredientProgressFill.style.width =
+        `${progress}%`;
+
+    for (const type of Object.keys(ingredientSlots)) {
+
+        const slot = ingredientSlots[type];
+
+        const collected = collectedIngredients[type];
+
+        const required = ingredientRequirements[type];
+
+        slot.quantity.textContent =
+            `${collected}/${required}`;
+
+        slot.element.classList.toggle(
+            "empty",
+            collected === 0
+        );
+
+        slot.element.classList.toggle(
+            "complete",
+            collected >= required
+        );
+    }
+}
+
+updateIngredientHUD();
 
 function animate() {
     requestAnimationFrame(animate);
@@ -4800,6 +5098,11 @@ camera.lookAt(cameraTarget);
         ? 'THE BOWL IS ON THE MOVE!'
         : 'A bowl. A dream. Two Danishes.';
 
+        // INGREDIENT COLLECTION
+
+if (gameStarted) {
+    checkIngredientCollection();
+}
     renderer.render(scene, camera);
     // CHEF CAPTURE DETECTION
 
@@ -4846,12 +5149,16 @@ const gameAnnouncement = document.getElementById('game-announcement');
 
 let gameStarted = false;
 
-playButton.addEventListener('click', () => {
+function startGame(requestMouseLock = true) {
     if (gameStarted) return;
 
     gameStarted = true;
+    ingredientHUD.hidden = false;
+    updateIngredientHUD();
     playButton.disabled = true;
+    if (requestMouseLock) {
     renderer.domElement.requestPointerLock();
+}
     console.log('Starting Double Danish Dash!');
     console.log('Selected difficulty:', selectedDifficulty);
 
@@ -4865,18 +5172,83 @@ playButton.addEventListener('click', () => {
     setTimeout(() => {
         gameAnnouncement.hidden = true;
     }, 3000);
+}
+
+playButton.addEventListener('click', () => {
+    startGame();
 });
-// RESTORE DIFFICULTY ON RETRY
+
+// RESTORE GAME STATE AFTER RELOAD
 
 const retryDifficulty =
     sessionStorage.getItem("retryDifficulty");
 
-if (retryDifficulty) {
+const returnToMenu =
+    sessionStorage.getItem("returnToMenu") === "true";
 
-    sessionStorage.removeItem("retryDifficulty");
+sessionStorage.removeItem("retryDifficulty");
+sessionStorage.removeItem("returnToMenu");
 
-    selectedDifficulty = retryDifficulty;
+if (retryDifficulty || returnToMenu) {
 
-    playButton.textContent = "TRY AGAIN";
+    // SKIP THE INTRODUCTION SCREEN
+
+    introStarted = true;
+    introScreen.style.display = "none";
+
+    // REVEAL THE MAIN MENU ELEMENTS
+
+    titleWords.forEach((word) => {
+        word.style.opacity = "1";
+        word.style.transform = "none";
+    });
+
+    menuTagline.style.opacity = "1";
+    menuOptions.style.opacity = "1";
+    menuFooter.style.opacity = "1";
+
+    if (retryDifficulty) {
+
+        // RESTORE THE PREVIOUS DIFFICULTY
+
+        selectedDifficulty = retryDifficulty;
+
+        difficultyButtons.forEach((button) => {
+
+            const isSelected =
+                button.dataset.difficulty ===
+                selectedDifficulty;
+
+            button.classList.toggle(
+                "selected",
+                isSelected
+            );
+
+            button.setAttribute(
+                "aria-pressed",
+                String(isSelected)
+            );
+        });
+
+        // IMMEDIATELY RESTART GAMEPLAY
+
+        startGame(false);
+
+        } else {
+
+        // RETURN TO DIFFICULTY SELECTION
+
+        mainMenu.hidden = false;
+    }
 }
+
 animate();
+
+// REVEAL PAGE AFTER GAME INITIALIZATION
+
+requestAnimationFrame(() => {
+
+    document.documentElement.style.visibility = "";
+    document.documentElement.style.background = "";
+
+});

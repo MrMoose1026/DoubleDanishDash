@@ -11,7 +11,18 @@
 
     <title>Double Danish Dash</title>
 
-    <link rel="stylesheet" href="style.css">
+   <script>
+    if (
+        sessionStorage.getItem("retryDifficulty") ||
+        sessionStorage.getItem("returnToMenu") === "true"
+    ) {
+        document.documentElement.classList.add("skip-intro");
+
+        document.documentElement.style.visibility = "hidden";
+        document.documentElement.style.background = "#000000";
+    }
+</script>
+<link rel="stylesheet" href="style.css">
 </head>
 
 <body>

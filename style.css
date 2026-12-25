@@ -619,3 +619,167 @@ body {
 
     transform: scale(1.08);
 }
+
+/* =========================
+   INGREDIENT HUD
+========================= */
+
+#ingredientHUD {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+
+    width: 260px;
+    max-width: calc(100vw - 40px);
+    padding: 12px;
+
+    background: rgba(20, 28, 22, 0.90);
+    border: 2px solid rgba(255, 255, 255, 0.15);
+    border-radius: 14px;
+
+    color: white;
+
+    z-index: 100;
+    pointer-events: none;
+}
+
+#ingredientHUD[hidden] {
+    display: none;
+}
+
+/* HEADER */
+
+#ingredientHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+#ingredientTitle {
+    font-family: "GubyBamBam", Impact, sans-serif;
+    font-size: 20px;
+    color: #ffcf61;
+}
+
+#ingredientTotal {
+    font-family: Arial, sans-serif;
+    font-size: 18px;
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* PROGRESS BAR */
+
+#ingredientProgressTrack {
+    height: 8px;
+
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 8px;
+
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+
+#ingredientProgressFill {
+    width: 0%;
+    height: 100%;
+
+    background: #ffcf61;
+    border-radius: 8px;
+
+    transition: width 0.25s ease;
+}
+
+/* INVENTORY GRID */
+
+#ingredientGrid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.ingredientSlot {
+    position: relative;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    padding: 4px;
+
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid transparent;
+    border-radius: 8px;
+
+    transition:
+        background-color 0.2s,
+        border-color 0.2s;
+}
+
+.ingredientIcon {
+    display: block;
+
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: contain;
+
+    transition:
+        opacity 0.2s,
+        filter 0.2s;
+}
+
+.ingredientQuantity {
+    font-family: Arial, sans-serif;
+    font-size: 12px;
+    font-weight: bold;
+
+    font-variant-numeric: tabular-nums;
+}
+
+/* UNCOLLECTED INGREDIENT */
+
+.ingredientSlot.empty .ingredientIcon {
+    opacity: 0.35;
+    filter: grayscale(100%);
+}
+
+.ingredientSlot.empty .ingredientQuantity {
+    color: #999999;
+}
+
+/* COMPLETED INGREDIENT */
+
+.ingredientSlot.complete {
+    background: rgba(65, 180, 85, 0.25);
+    border-color: rgba(100, 220, 120, 0.55);
+}
+
+.ingredientSlot.complete .ingredientQuantity {
+    color: #9df5a6;
+}
+
+.ingredientCheck {
+    display: none;
+
+    position: absolute;
+    top: 2px;
+    right: 4px;
+
+    color: #9df5a6;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.ingredientSlot.complete .ingredientCheck {
+    display: block;
+}
+
+/* PREVENT INTRO FLASH ON GAME RELOAD */
+
+html.skip-intro #intro-screen {
+    display: none !important;
+}
