@@ -48,7 +48,7 @@ scene.add(sunlight);
 const worldBounds = {
     minX: -100,
     maxX: 100,
-    minZ: -220,
+    minZ: -245,
     maxZ: 100
 };
 
@@ -1147,6 +1147,695 @@ createCommercialBuilding({
     rotation: Math.PI
 });
 
+// =========================
+// DOWNTOWN OFFICE BUILDINGS
+// =========================
+
+const officeMaterials = {
+
+    glass: new THREE.MeshStandardMaterial({
+        color: 0x426b80,
+        emissive: 0x10202b,
+        roughness: 0.25,
+        metalness: 0.15
+    }),
+
+    ventilation: new THREE.MeshStandardMaterial({
+        color: 0x92989c,
+        roughness: 0.85
+    }),
+
+    ventGrille: new THREE.MeshStandardMaterial({
+        color: 0x45494d,
+        roughness: 1
+    })
+};
+
+const officeWindowGeometry =
+    new THREE.BoxGeometry(1.3, 1.65, 0.08);
+
+    // REUSABLE OFFICE BUILDING GENERATOR
+
+function createOfficeBuilding({
+    x,
+    z,
+    width,
+    depth,
+    height,
+    color = 0xa5a9ad,
+    name = "OFFICES"
+}) {
+
+    const building = new THREE.Group();
+
+    // MAIN BUILDING BODY
+
+    const wallMaterial =
+        new THREE.MeshStandardMaterial({
+            color: color,
+            roughness: 0.9
+        });
+
+    const body = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            width,
+            height,
+            depth
+        ),
+        wallMaterial
+    );
+
+    body.position.y = height / 2;
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    building.add(body);
+
+    // FLAT ROOF
+
+    const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            width + 0.2,
+            0.35,
+            depth + 0.2
+        ),
+        commercialMaterials.roof
+    );
+
+    roof.position.y = height + 0.175;
+
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+
+    building.add(roof);
+
+    // WINDOW POSITIONS
+
+    const windowPositions = [];
+
+    const floorSpacing = 3;
+    const windowSpacing = 2.4;
+
+    for (
+        let y = 4.5;
+        y <= height - 1.3;
+        y += floorSpacing
+    ) {
+
+        // FRONT AND BACK WINDOWS
+
+        for (
+            let wx = -width / 2 + 1.5;
+            wx <= width / 2 - 1.5;
+            wx += windowSpacing
+        ) {
+
+            windowPositions.push({
+                x: wx,
+                y: y,
+                z: depth / 2 + 0.04,
+                rotation: 0
+            });
+
+            windowPositions.push({
+                x: wx,
+                y: y,
+                z: -depth / 2 - 0.04,
+                rotation: Math.PI
+            });
+        }
+
+        // LEFT AND RIGHT WINDOWS
+
+        for (
+            let wz = -depth / 2 + 1.5;
+            wz <= depth / 2 - 1.5;
+            wz += windowSpacing
+        ) {
+
+            windowPositions.push({
+                x: width / 2 + 0.04,
+                y: y,
+                z: wz,
+                rotation: Math.PI / 2
+            });
+
+            windowPositions.push({
+                x: -width / 2 - 0.04,
+                y: y,
+                z: wz,
+                rotation: -Math.PI / 2
+            });
+        }
+    }
+
+    // INSTANCED WINDOW MESH
+
+    const windows = new THREE.InstancedMesh(
+        officeWindowGeometry,
+        officeMaterials.glass,
+        windowPositions.length
+    );
+
+    const dummy = new THREE.Object3D();
+
+    windowPositions.forEach((window, index) => {
+
+        dummy.position.set(
+            window.x,
+            window.y,
+            window.z
+        );
+
+        dummy.rotation.set(
+            0,
+            window.rotation,
+            0
+        );
+
+        dummy.updateMatrix();
+
+        windows.setMatrixAt(
+            index,
+            dummy.matrix
+        );
+    });
+
+    windows.instanceMatrix.needsUpdate = true;
+    windows.computeBoundingSphere();
+
+    building.add(windows);
+
+    // GROUND FLOOR ENTRANCE
+
+    const entrance = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            2.8,
+            3.2,
+            0.15
+        ),
+        commercialMaterials.frame
+    );
+
+    entrance.position.set(
+        0,
+        1.6,
+        depth / 2 + 0.08
+    );
+
+    building.add(entrance);
+
+    // DOUBLE GLASS DOORS
+
+    for (const side of [-1, 1]) {
+
+        const door = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                1.2,
+                2.9,
+                0.08
+            ),
+            officeMaterials.glass
+        );
+
+        door.position.set(
+            side * 0.65,
+            1.55,
+            depth / 2 + 0.18
+        );
+
+        building.add(door);
+    }
+
+    // OFFICE SIGN
+
+    const sign = createCommercialSign(
+        name,
+        Math.min(width - 1, 8),
+        0.9,
+        "#394952"
+    );
+
+    sign.position.set(
+        0,
+        3.65,
+        depth / 2 + 0.18
+    );
+
+    building.add(sign);
+
+    // ROOFTOP VENTILATION
+
+    for (const side of [-1, 1]) {
+
+        const vent = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                2.4,
+                1.2,
+                1.8
+            ),
+            officeMaterials.ventilation
+        );
+
+        vent.position.set(
+            side * width / 4,
+            height + 0.95,
+            -depth / 4
+        );
+
+        vent.castShadow = true;
+
+        building.add(vent);
+
+        const grille = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                1.9,
+                0.75,
+                0.06
+            ),
+            officeMaterials.ventGrille
+        );
+
+        grille.position.set(
+            vent.position.x,
+            vent.position.y,
+            vent.position.z + 0.93
+        );
+
+        building.add(grille);
+    }
+
+    // POSITION BUILDING
+
+    building.position.set(x, 0, z);
+
+    scene.add(building);
+
+    // REGISTER BUILDING COLLISION
+
+    building.updateMatrixWorld(true);
+
+    const collider =
+        new THREE.Box3().setFromObject(body);
+
+    buildingColliders.push(collider);
+
+    return building;
+}
+
+// =========================
+// DOWNTOWN DISTRICT LAYOUT
+// =========================
+
+// WESTERN BLOCK
+// West side of through alley
+
+createOfficeBuilding({
+    x: -78,
+    z: -181,
+    width: 16,
+    depth: 24,
+    height: 12,
+    color: 0xb8ad9f,
+    name: "WEST OFFICES"
+});
+
+// East side of through alley
+
+createOfficeBuilding({
+    x: -56,
+    z: -181,
+    width: 12,
+    depth: 24,
+    height: 18,
+    color: 0x929da6,
+    name: "CITY OFFICES"
+});
+
+// CENTRAL BLOCK
+
+createOfficeBuilding({
+    x: -18,
+    z: -181,
+    width: 24,
+    depth: 24,
+    height: 26,
+    color: 0x8296a3,
+    name: "DASH TOWER"
+});
+
+createOfficeBuilding({
+    x: 18,
+    z: -181,
+    width: 24,
+    depth: 24,
+    height: 20,
+    color: 0xa5a9ad,
+    name: "METRO PLAZA"
+});
+
+// EASTERN BLOCK
+
+createOfficeBuilding({
+    x: 69,
+    z: -181,
+    width: 32,
+    depth: 24,
+    height: 16,
+    color: 0xa9afb3,
+    name: "EAST OFFICES"
+});
+
+// =========================
+// NORTHERN DOWNTOWN EXPANSION
+// =========================
+
+createOfficeBuilding({
+    x: -70,
+    z: -225,
+    width: 34,
+    depth: 26,
+    height: 22,
+    color: 0x9ba8b2,
+    name: "DASHLAND BANK"
+});
+
+createOfficeBuilding({
+    x: -23,
+    z: -225,
+    width: 26,
+    depth: 26,
+    height: 16,
+    color: 0xc1b5a3,
+    name: "CITY HALL"
+});
+
+createOfficeBuilding({
+    x: 23,
+    z: -225,
+    width: 26,
+    depth: 26,
+    height: 24,
+    color: 0x879aa8,
+    name: "NORTH TOWER"
+});
+
+createOfficeBuilding({
+    x: 70,
+    z: -225,
+    width: 34,
+    depth: 26,
+    height: 19,
+    color: 0xa9adb5,
+    name: "DASHLAND PLAZA"
+});
+
+// =========================
+// ROAD CLOSURE BARRICADES
+// =========================
+
+const barricadeStripeCanvas =
+    document.createElement("canvas");
+
+barricadeStripeCanvas.width = 256;
+barricadeStripeCanvas.height = 256;
+
+const stripeCtx =
+    barricadeStripeCanvas.getContext("2d");
+
+stripeCtx.fillStyle = "#f5f5ed";
+stripeCtx.fillRect(0, 0, 256, 256);
+
+stripeCtx.strokeStyle = "#ef861e";
+stripeCtx.lineWidth = 45;
+
+for (let x = -256; x < 512; x += 128) {
+
+    stripeCtx.beginPath();
+    stripeCtx.moveTo(x, 0);
+    stripeCtx.lineTo(x + 256, 256);
+    stripeCtx.stroke();
+}
+
+const barricadeStripeTexture =
+    new THREE.CanvasTexture(
+        barricadeStripeCanvas
+    );
+
+barricadeStripeTexture.colorSpace =
+    THREE.SRGBColorSpace;
+
+barricadeStripeTexture.wrapS =
+    THREE.RepeatWrapping;
+
+barricadeStripeTexture.wrapT =
+    THREE.RepeatWrapping;
+
+const barricadeMaterials = {
+
+    metal: new THREE.MeshStandardMaterial({
+        color: 0x777e83,
+        roughness: 0.7,
+        metalness: 0.3
+    }),
+
+    light: new THREE.MeshStandardMaterial({
+        color: 0xffb52d,
+        emissive: 0xff9900,
+        emissiveIntensity: 0.6,
+        roughness: 0.3
+    }),
+
+    white: new THREE.MeshStandardMaterial({
+        color: 0xf5f5ed,
+        roughness: 0.8
+    })
+};
+
+function createRoadClosedSign() {
+
+    const canvas =
+        document.createElement("canvas");
+
+    canvas.width = 512;
+    canvas.height = 320;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 512, 320);
+
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 12;
+
+    ctx.strokeRect(12, 12, 488, 296);
+
+    ctx.fillStyle = "#111111";
+    ctx.font = "bold 105px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText("ROAD", 256, 95);
+    ctx.fillText("CLOSED", 256, 225);
+
+    const texture =
+        new THREE.CanvasTexture(canvas);
+
+    texture.colorSpace =
+        THREE.SRGBColorSpace;
+
+    return new THREE.MeshBasicMaterial({
+        map: texture,
+        side: THREE.DoubleSide
+    });
+}
+
+const roadClosedSignMaterial =
+    createRoadClosedSign();
+
+    function createRoadBarricade(
+    x,
+    z,
+    width,
+    rotation
+) {
+
+    const barricade = new THREE.Group();
+
+    // STRIPED BOARD MATERIAL
+
+    const stripeTexture =
+        barricadeStripeTexture.clone();
+
+    stripeTexture.repeat.set(
+        width / 1.2,
+        1
+    );
+
+    stripeTexture.needsUpdate = true;
+
+    const stripeMaterial =
+        new THREE.MeshStandardMaterial({
+            map: stripeTexture,
+            roughness: 0.8
+        });
+
+    // SUPPORT POSTS
+
+    for (const side of [-1, 1]) {
+
+        const postX =
+            side * (width / 2 - 0.5);
+
+        const post = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                0.18, 2.4, 0.18
+            ),
+            barricadeMaterials.metal
+        );
+
+        post.position.set(postX, 1.2, 0);
+        post.castShadow = true;
+
+        barricade.add(post);
+
+        // SUPPORT FEET
+
+        const foot = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                0.3, 0.15, 1.2
+            ),
+            barricadeMaterials.metal
+        );
+
+        foot.position.set(
+            postX, 0.075, 0
+        );
+
+        barricade.add(foot);
+
+        // AMBER WARNING LIGHTS
+
+        const warningLight = new THREE.Mesh(
+            new THREE.SphereGeometry(
+                0.18, 16, 12
+            ),
+            barricadeMaterials.light
+        );
+
+        warningLight.position.set(
+            postX, 2.55, 0
+        );
+
+        barricade.add(warningLight);
+    }
+
+    // THREE HORIZONTAL STRIPED BOARDS
+
+    for (const y of [0.55, 1.25, 1.95]) {
+
+        const board = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                width, 0.45, 0.14
+            ),
+            [
+                barricadeMaterials.white,
+                barricadeMaterials.white,
+                barricadeMaterials.white,
+                barricadeMaterials.white,
+                stripeMaterial,
+                stripeMaterial
+            ]
+        );
+
+        board.position.y = y;
+        board.castShadow = true;
+        board.receiveShadow = true;
+
+        barricade.add(board);
+    }
+
+    // CENTRAL ROAD CLOSED SIGN
+
+    const signBacking = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            2.8, 1.75, 0.12
+        ),
+        barricadeMaterials.white
+    );
+
+    signBacking.position.set(
+        0, 1.4, 0
+    );
+
+    barricade.add(signBacking);
+
+    // SIGNS ON BOTH SIDES
+
+    for (const side of [-1, 1]) {
+
+        const sign = new THREE.Mesh(
+            new THREE.PlaneGeometry(
+                2.8, 1.75
+            ),
+            roadClosedSignMaterial
+        );
+
+        sign.position.set(
+            0, 1.4, side * 0.085
+        );
+
+        if (side === -1) {
+            sign.rotation.y = Math.PI;
+        }
+
+        barricade.add(sign);
+    }
+
+    // POSITION BARRICADE
+
+    barricade.position.set(x, 0, z);
+    barricade.rotation.y = rotation;
+
+    scene.add(barricade);
+
+    // REGISTER SOLID COLLISION BOX
+
+    barricade.updateMatrixWorld(true);
+
+    const collider =
+        new THREE.Box3().setFromObject(
+            barricade
+        );
+
+    buildingColliders.push(collider);
+
+    return barricade;
+}
+
+// =========================
+// URBAN ROAD CLOSURES
+// =========================
+
+for (const street of urbanCrossStreets) {
+
+    createRoadBarricade(
+        urbanMinX + 0.75,
+        street.z,
+        street.width,
+        Math.PI / 2
+    );
+
+    createRoadBarricade(
+        urbanMaxX - 0.75,
+        street.z,
+        street.width,
+        -Math.PI / 2
+    );
+}
+
+console.log("Urban road barricades: 6");
+
 // NPC CREATION
 function createHairTexture() {
     const canvas = document.createElement("canvas");
@@ -1839,7 +2528,7 @@ const crosswalkMaterial =
         color: 0xffffff
     });
 
-function createCrosswalk(a, b) {
+function createCrosswalk(a, b, crossingWidth = roadWidth) {
 
     const start = npcWaypoints[a].position;
     const end = npcWaypoints[b].position;
@@ -1852,8 +2541,8 @@ function createCrosswalk(a, b) {
         .sub(start)
         .normalize();
 
-    const stripeCount = 10;
-    const stripeSpacing = roadWidth / stripeCount;
+    const stripeCount = Math.round(crossingWidth / 1.2);
+const stripeSpacing = crossingWidth / stripeCount;
 
     for (let i = 0; i < stripeCount; i++) {
 
@@ -1941,6 +2630,95 @@ for (let block = 0; block < streetCount - 2; block++) {
     );
 }
 
+// =========================
+// URBAN PEDESTRIAN NETWORK
+// =========================
+
+const urbanPedestrianBlocks = [];
+
+const urbanPedestrianOffset =
+    urbanRoadWidth / 2 +
+    urbanSidewalkWidth / 2;
+
+const urbanPedestrianRows = [
+    { south: -79, north: -102.5 },
+    { south: -121.5, north: -152.5 },
+    { south: -167.5, north: -194.5 }
+];
+
+for (const row of urbanPedestrianRows) {
+
+    const leftX = -42 + urbanPedestrianOffset;
+    const rightX = 42 - urbanPedestrianOffset;
+
+    const sw = addWaypoint(leftX, row.south);
+    const se = addWaypoint(rightX, row.south);
+    const nw = addWaypoint(leftX, row.north);
+    const ne = addWaypoint(rightX, row.north);
+
+    connectWaypoints(sw, nw);
+    connectWaypoints(se, ne);
+
+    // Horizontal sidewalks exist along
+    // the commercial and downtown blocks.
+
+    if (urbanPedestrianBlocks.length > 0) {
+
+        connectWaypoints(sw, se);
+    }
+
+    connectWaypoints(nw, ne);
+
+    urbanPedestrianBlocks.push({
+        sw,
+        se,
+        nw,
+        ne
+    });
+}
+
+// CONNECT RESIDENTIAL SIDEWALKS TO CITY
+
+createCrosswalk(
+    4,
+    urbanPedestrianBlocks[0].sw,
+    roadWidth
+);
+
+createCrosswalk(
+    9,
+    urbanPedestrianBlocks[0].se,
+    roadWidth
+);
+
+// CONNECT URBAN BLOCKS ACROSS CROSS STREETS
+
+for (
+    let i = 0;
+    i < urbanPedestrianBlocks.length - 1;
+    i++
+) {
+
+    const south = urbanPedestrianBlocks[i];
+    const north = urbanPedestrianBlocks[i + 1];
+
+    const crossingWidth = i === 0
+        ? urbanAvenueWidth
+        : urbanRoadWidth;
+
+    createCrosswalk(
+        south.nw,
+        north.sw,
+        crossingWidth
+    );
+
+    createCrosswalk(
+        south.ne,
+        north.se,
+        crossingWidth
+    );
+}
+
 console.log("Pedestrian waypoints:", npcWaypoints.length);
 console.log("Pedestrian crosswalks:", crosswalks.length);
 
@@ -1949,8 +2727,21 @@ const civilians = [];
 const civilianCount = 10;
 
 for (let i = 0; i < civilianCount; i++) {
-    const previousWaypoint =
-        i % npcWaypoints.length;
+    const civilianSpawnWaypoints = [
+    0,
+    2,
+    4,
+    7,
+    9,
+    13,
+    urbanPedestrianBlocks[0].nw,
+    urbanPedestrianBlocks[1].sw,
+    urbanPedestrianBlocks[2].nw,
+    urbanPedestrianBlocks[2].se
+];
+
+const previousWaypoint =
+    civilianSpawnWaypoints[i];
 
     const spawnPoint =
         npcWaypoints[previousWaypoint].position;
@@ -1989,7 +2780,15 @@ const chefCount = 4;
 
 for (let i = 0; i < chefCount; i++) {
 
-const previousWaypoint = 10 + i;
+const chefSpawnWaypoints = [
+    10,
+    12,
+    urbanPedestrianBlocks[1].ne,
+    urbanPedestrianBlocks[2].sw
+];
+
+const previousWaypoint =
+    chefSpawnWaypoints[i];
 
     const spawnPoint =
         npcWaypoints[previousWaypoint].position;
@@ -2612,6 +3411,178 @@ function findEscapeDirection(npc, desiredDirection) {
     return new THREE.Vector3(0, 0, 0);
 }
 
+// =========================
+// CHEF NAVIGATION
+// =========================
+
+function isChefPathClear(start, end) {
+
+    const origin = new THREE.Vector3(
+        start.x, 1, start.z
+    );
+
+    const destination = new THREE.Vector3(
+        end.x, 1, end.z
+    );
+
+    const direction = destination.clone()
+        .sub(origin);
+
+    const distance = direction.length();
+
+    if (distance < 0.001) return true;
+
+    direction.normalize();
+
+    const ray = new THREE.Ray(origin, direction);
+    const hitPoint = new THREE.Vector3();
+
+    for (const box of buildingColliders) {
+
+        const expandedBox = box.clone();
+
+        expandedBox.min.x -= 0.75;
+        expandedBox.max.x += 0.75;
+
+        expandedBox.min.z -= 0.75;
+        expandedBox.max.z += 0.75;
+
+        if (expandedBox.containsPoint(origin)) {
+            return false;
+        }
+
+        const intersection = ray.intersectBox(
+            expandedBox,
+            hitPoint
+        );
+
+        if (
+            intersection &&
+            origin.distanceTo(hitPoint) < distance
+        ) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+const chefNavigationCorners = [];
+
+for (const box of buildingColliders) {
+
+    const clearance = 1;
+
+    const corners = [
+        [box.min.x - clearance, box.min.z - clearance],
+        [box.min.x - clearance, box.max.z + clearance],
+        [box.max.x + clearance, box.min.z - clearance],
+        [box.max.x + clearance, box.max.z + clearance]
+    ];
+
+    for (const [x, z] of corners) {
+
+        if (collidesWithBuilding(x, z, 0.8)) {
+            continue;
+        }
+
+        if (
+            x < worldBounds.minX + 1 ||
+            x > worldBounds.maxX - 1 ||
+            z < worldBounds.minZ + 1 ||
+            z > worldBounds.maxZ - 1
+        ) {
+            continue;
+        }
+
+        chefNavigationCorners.push(
+            new THREE.Vector3(x, 0.12, z)
+        );
+    }
+}
+
+console.log(
+    "Chef navigation corners:",
+    chefNavigationCorners.length
+);
+
+function getChefNavigationTarget(chef, time) {
+
+    const start = chef.npc.position;
+    const destination = bowl.position;
+
+    // DIRECT PURSUIT WHEN POSSIBLE
+
+    if (isChefPathClear(start, destination)) {
+
+        chef.navigationTarget = null;
+        chef.navigationTimer = 0;
+
+        return destination;
+    }
+
+    // RETAIN CURRENT DETOUR TEMPORARILY
+
+    if (
+        chef.navigationTarget &&
+        time < chef.navigationTimer &&
+        start.distanceTo(
+            chef.navigationTarget
+        ) > 0.8
+    ) {
+        return chef.navigationTarget;
+    }
+
+    // FIND A NEW DETOUR
+
+    chef.navigationTimer = time + 0.5;
+
+    let bestTarget = null;
+    let bestScore = Infinity;
+
+    for (const corner of chefNavigationCorners) {
+
+        const distanceToCorner = Math.hypot(
+            corner.x - start.x,
+            corner.z - start.z
+        );
+
+        if (distanceToCorner < 0.8) continue;
+
+        const distanceToDestination = Math.hypot(
+            destination.x - corner.x,
+            destination.z - corner.z
+        );
+
+        let score =
+            distanceToCorner +
+            distanceToDestination;
+
+        if (score >= bestScore) continue;
+
+        if (!isChefPathClear(start, corner)) {
+            continue;
+        }
+
+        // PREFER CORNERS WITH A CLEAR
+        // ROUTE TO THE BOWL
+
+        if (!isChefPathClear(corner, destination)) {
+            score += 30;
+        }
+
+        if (score < bestScore) {
+
+            bestScore = score;
+            bestTarget = corner;
+        }
+    }
+
+    chef.navigationTarget = bestTarget;
+
+    return bestTarget || destination;
+}
+
 function hasLineOfSight(observer, target) {
 
     const origin = observer.position.clone();
@@ -2911,6 +3882,99 @@ for (let row = 0; row < 2; row++) {
     }
 }
 
+// =========================
+// URBAN TRAFFIC NETWORK
+// =========================
+
+function createUrbanTrafficNode(x, z) {
+
+    const node = {
+        id: trafficNodes.length,
+        position: new THREE.Vector3(x, 0, z),
+        outgoing: [],
+        occupiedBy: null,
+        waitingQueue: []
+    };
+
+    trafficNodes.push(node);
+
+    return node;
+}
+
+// URBAN JUNCTIONS
+
+const urbanTrafficRows = [];
+
+const orderedUrbanStreets =
+    [...urbanCrossStreets].sort(
+        (a, b) => b.z - a.z
+    );
+
+for (const street of orderedUrbanStreets) {
+
+    const west = createUrbanTrafficNode(
+        -42,
+        street.z
+    );
+
+    const east = createUrbanTrafficNode(
+        42,
+        street.z
+    );
+
+    urbanTrafficRows.push({
+        west,
+        east
+    });
+
+    // CONNECT EAST AND WEST JUNCTIONS
+
+    connectTrafficNodes(west, east);
+}
+
+// CONNECT URBAN DISTRICT TO RESIDENTIAL DISTRICT
+
+const westResidentialJunction =
+    trafficNodes.find(node =>
+        node.position.x === -42 &&
+        node.position.z === -72
+    );
+
+const eastResidentialJunction =
+    trafficNodes.find(node =>
+        node.position.x === 42 &&
+        node.position.z === -72
+    );
+
+connectTrafficNodes(
+    westResidentialJunction,
+    urbanTrafficRows[0].west
+);
+
+connectTrafficNodes(
+    eastResidentialJunction,
+    urbanTrafficRows[0].east
+);
+
+// CONNECT NORTHBOUND URBAN STREETS
+
+for (
+    let i = 0;
+    i < urbanTrafficRows.length - 1;
+    i++
+) {
+
+    connectTrafficNodes(
+        urbanTrafficRows[i].west,
+        urbanTrafficRows[i + 1].west
+    );
+
+    connectTrafficNodes(
+        urbanTrafficRows[i].east,
+        urbanTrafficRows[i + 1].east
+    );
+}
+
 console.log("Traffic junctions:", trafficNodes.length);
 console.log("Traffic lanes:", trafficLanes.length);
 
@@ -2932,8 +3996,23 @@ for (const lane of trafficLanes) {
     const stopPosition = lane.end.clone()
         .addScaledVector(lane.direction, 2.1);
 
-    const signPosition = stopPosition.clone()
-    .addScaledVector(right, 3.1)
+    // DETERMINE ROAD WIDTH
+
+const isMainAvenue =
+    lane.from.position.z === -112 &&
+    lane.to.position.z === -112;
+
+const currentRoadWidth = isMainAvenue
+    ? urbanAvenueWidth
+    : roadWidth;
+
+const signOffset =
+    currentRoadWidth / 2 - laneOffset + 0.1;
+
+// POSITION STOP SIGN OUTSIDE ASPHALT
+
+const signPosition = stopPosition.clone()
+    .addScaledVector(right, signOffset)
     .addScaledVector(lane.direction, 0.5);
 
     const rotation = Math.atan2(
@@ -3220,6 +4299,10 @@ function chooseNextLane(vehicle) {
         lane => lane.to !== vehicle.lane.from
     );
 
+    if (options.length === 0) {
+        return null;
+    }
+
     return randomChoice(options);
 }
 
@@ -3273,17 +4356,33 @@ function getCivilianCrosswalk(civilian) {
 
 function getCrosswalkJunction(crosswalk) {
 
-    return trafficNodes.find(junction =>
-
+    const crossesEastWestRoad =
         Math.abs(
+            crosswalk.end.z - crosswalk.start.z
+        ) >
+        Math.abs(
+            crosswalk.end.x - crosswalk.start.x
+        );
+
+    return trafficNodes.find(junction => {
+
+        const dx = Math.abs(
             junction.position.x - crosswalk.center.x
-        ) < 0.1 &&
+        );
 
-        Math.abs(
+        const dz = Math.abs(
             junction.position.z - crosswalk.center.z
-        ) <= junctionClearance
+        );
 
-    );
+        if (crossesEastWestRoad) {
+
+            return dx <= junctionClearance &&
+                   dz < 0.1;
+        }
+
+        return dx < 0.1 &&
+               dz <= junctionClearance;
+    });
 }
 
 function pedestriansHaveRightOfWay(junction) {
@@ -3810,6 +4909,8 @@ if (selectedDifficulty === "burnt" || canSeeBowl) {
 } else if (chef.state === "chase") {
 
     chef.state = "recover";
+    chef.navigationTarget = null;
+chef.navigationTimer = 0;
 
     chef.currentWaypoint =
         findNearestWaypoint(npc.position);
@@ -3826,11 +4927,14 @@ if (chef.state === "chase") {
             ? chef.walkSpeed
             : chef.runSpeed;
 
-    const direction = new THREE.Vector3(
-        bowl.position.x - npc.position.x,
-        0,
-        bowl.position.z - npc.position.z
-    ).normalize();
+    const navigationTarget =
+    getChefNavigationTarget(chef, time);
+
+const direction = new THREE.Vector3(
+    navigationTarget.x - npc.position.x,
+    0,
+    navigationTarget.z - npc.position.z
+).normalize();
 
     const steeredDirection =
         avoidNearbyCivilians(chef, direction, true);
@@ -5138,24 +6242,73 @@ function checkIngredientCollection() {
     }
 }
 
-// TEMPORARY INGREDIENT TEST SPAWN
+// =========================
+// PERMANENT INGREDIENT SPAWNS
+// =========================
 
-createIngredient("flour", 7, -5);
-createIngredient("sugar", 7, -10);
-createIngredient("milk", 7, -15);
-createIngredient("eggs", 7, -20);
-createIngredient("butter", 7, -25);
-createIngredient("icing", 7, -30);
-createIngredient("strawberries", 7, -35);
-createIngredient("creamCheese", 7, -40);
-       
-// SECOND SET OF BASE INGREDIENTS
-createIngredient("flour", -7, -5);
-createIngredient("sugar", -7, -10);
-createIngredient("milk", -7, -15);
-createIngredient("eggs", -7, -20);
-createIngredient("butter", -7, -25);
-createIngredient("icing", -7, -30);
+// RESIDENTIAL DISTRICT
+
+createIngredient("flour", 7, -18);
+createIngredient("sugar", -49, 30);
+createIngredient("milk", 91, -42);
+createIngredient("eggs", -77, -30);
+createIngredient("butter", 35, 42);
+
+// COMMERCIAL DISTRICT
+
+// Bakery
+createIngredient("flour", -17.5, -121.5);
+
+// Grocery store
+createIngredient("sugar", -69, -121.5);
+
+// Eastern dead-end alley
+createIngredient("eggs", 66, -138);
+
+// Central through alley
+createIngredient("icing", 0, -137);
+
+// Produce market
+createIngredient("strawberries", 17.5, -121.5);
+
+// DOWNTOWN DISTRICT
+
+// Western through alley
+createIngredient("milk", -66, -181);
+
+// Dash Tower entrance
+createIngredient("butter", -18, -167.5);
+
+// Behind Metro Plaza
+createIngredient("icing", 18, -194.5);
+
+// East Offices entrance
+createIngredient("creamCheese", 69, -167.5);
+
+// VALIDATE INGREDIENT SPAWN LOCATIONS
+
+for (const ingredient of ingredients) {
+
+    const { x, z } = ingredient.root.position;
+
+    if (
+        collidesWithBuilding(x, z, 1) ||
+        collidesWithStopSign(x, z, 1)
+    ) {
+
+        console.warn(
+            "OBSTRUCTED INGREDIENT SPAWN:",
+            ingredient.type,
+            x,
+            z
+        );
+    }
+}
+
+console.log(
+    "Total ingredients spawned:",
+    ingredients.length
+);
 
 // INGREDIENT HUD ICON GENERATION
 
