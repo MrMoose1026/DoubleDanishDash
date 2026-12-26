@@ -41,15 +41,51 @@ sunlight.position.set(-5, 10, 7);
 sunlight.castShadow = true;
 scene.add(sunlight);
 
+// =========================
+// WORLD DIMENSIONS
+// =========================
+
+const worldBounds = {
+    minX: -100,
+    maxX: 100,
+    minZ: -220,
+    maxZ: 100
+};
+
+const worldWidth =
+    worldBounds.maxX - worldBounds.minX;
+
+const worldLength =
+    worldBounds.maxZ - worldBounds.minZ;
+
+const worldCenterX =
+    (worldBounds.minX + worldBounds.maxX) / 2;
+
+const worldCenterZ =
+    (worldBounds.minZ + worldBounds.maxZ) / 2;
+
 // GROUND
+
 const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(200, 200),
-    new THREE.MeshStandardMaterial({ color: 0x73b85b })
+    new THREE.PlaneGeometry(
+        worldWidth,
+        worldLength
+    ),
+    new THREE.MeshStandardMaterial({
+        color: 0x73b85b
+    })
 );
 
 ground.rotation.x = -Math.PI / 2;
-ground.position.y = -0.05;
+
+ground.position.set(
+    worldCenterX,
+    -0.05,
+    worldCenterZ
+);
+
 ground.receiveShadow = true;
+
 scene.add(ground);
 
 // RESIDENTIAL ROADS
@@ -206,16 +242,6 @@ const boundaries = [
 }
 }
 
-// SIDEWALKS ACROSS THE FAR ENDS OF THE CONNECTOR ROADS
-for (const connectorZ of connectorPositions) {
-    createSidewalk(
-        0,
-        connectorZ + Math.sign(connectorZ) * connectorSidewalkOffset,
-        connectorLength,
-        sidewalkWidth
-    );
-}
-
 // Put sidewalks on both sides of every residential road.
 for (let street = 0; street < streetCount; street++) {
     const streetX =
@@ -236,15 +262,284 @@ for (let street = 0; street < streetCount; street++) {
     );
 }
 
-// SIDEWALKS ACROSS THE FAR ENDS OF THE CONNECTOR ROADS
-for (const connectorZ of connectorPositions) {
+// CLOSE UNUSED CONNECTOR ROAD CROSSINGS
+
+for (let street = 0; street < streetCount; street++) {
+
+    const streetX =
+        (street - (streetCount - 1) / 2) *
+        streetSpacing;
+
+    // Southern connector remains closed.
+
     createSidewalk(
-        0,
-        connectorZ + Math.sign(connectorZ) * connectorSidewalkOffset,
-        connectorLength,
+        streetX,
+        72 + connectorSidewalkOffset,
+        roadWidth,
         sidewalkWidth
     );
+
+    // Northern connector has two city entrances.
+
+    if (streetX !== -42 && streetX !== 42) {
+
+        createSidewalk(
+            streetX,
+            -72 - connectorSidewalkOffset,
+            roadWidth,
+            sidewalkWidth
+        );
+    }
 }
+
+// =========================
+// URBAN ROAD NETWORK
+// =========================
+
+const urbanRoadWidth = 12;
+const urbanAvenueWidth = 16;
+const urbanSidewalkWidth = 3;
+
+const urbanMinX = -90;
+const urbanMaxX = 90;
+
+const urbanStreetCenters = [-42, 42];
+
+const urbanCrossStreets = [
+    { z: -202, width: urbanRoadWidth },
+    { z: -160, width: urbanRoadWidth },
+    { z: -112, width: urbanAvenueWidth }
+];
+
+function createUrbanRoad(x, z, width, length) {
+
+    const road = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, length),
+        roadMaterial
+    );
+
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(x, 0, z);
+    road.receiveShadow = true;
+
+    scene.add(road);
+}
+
+function createUrbanLine(x, z, width, length) {
+
+    const line = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, length),
+        lineMaterial
+    );
+
+    line.rotation.x = -Math.PI / 2;
+    line.position.set(x, 0.012, z);
+
+    scene.add(line);
+}
+
+// HORIZONTAL URBAN ROADS
+
+for (const street of urbanCrossStreets) {
+
+    createUrbanRoad(
+        (urbanMinX + urbanMaxX) / 2,
+        street.z,
+        urbanMaxX - urbanMinX,
+        street.width
+    );
+
+    const boundaries = [
+        urbanMinX,
+
+        ...urbanStreetCenters.flatMap(x => [
+            x - urbanRoadWidth / 2,
+            x + urbanRoadWidth / 2
+        ]),
+
+        urbanMaxX
+    ].sort((a, b) => a - b);
+
+    for (let i = 0; i < boundaries.length - 1; i++) {
+
+        const start = boundaries[i];
+        const end = boundaries[i + 1];
+
+        const center = (start + end) / 2;
+        const length = end - start;
+
+        const intersection = urbanStreetCenters.some(
+            x => Math.abs(center - x) <
+                urbanRoadWidth / 2
+        );
+
+        if (intersection) continue;
+
+        // Road markings stop at intersections.
+
+        createUrbanLine(
+            center,
+            street.z,
+            length,
+            0.12
+        );
+
+        // Sidewalks on both sides.
+
+        const offset =
+            street.width / 2 +
+            urbanSidewalkWidth / 2;
+
+        createSidewalk(
+            center,
+            street.z - offset,
+            length,
+            urbanSidewalkWidth
+        );
+
+        createSidewalk(
+            center,
+            street.z + offset,
+            length,
+            urbanSidewalkWidth
+        );
+    }
+}
+
+// VERTICAL URBAN ROADS
+
+for (const streetX of urbanStreetCenters) {
+
+    let segmentStart = -78;
+
+    // Work northward through the cross streets.
+
+    const orderedCrossStreets =
+        [...urbanCrossStreets].sort(
+            (a, b) => b.z - a.z
+        );
+
+    for (const crossStreet of orderedCrossStreets) {
+
+        const segmentEnd =
+            crossStreet.z + crossStreet.width / 2;
+
+        const segmentLength =
+            segmentStart - segmentEnd;
+
+        const segmentCenter =
+            (segmentStart + segmentEnd) / 2;
+
+        if (segmentLength > 0) {
+
+            createUrbanRoad(
+                streetX,
+                segmentCenter,
+                urbanRoadWidth,
+                segmentLength
+            );
+
+            createUrbanLine(
+                streetX,
+                segmentCenter,
+                0.12,
+                segmentLength
+            );
+
+            // Leave room for horizontal sidewalks.
+
+            const sidewalkStart =
+                segmentStart -
+                (segmentStart === -78
+                    ? 0
+                    : urbanSidewalkWidth);
+
+            const sidewalkEnd =
+                segmentEnd + urbanSidewalkWidth;
+
+            const length =
+                sidewalkStart - sidewalkEnd;
+
+            const center =
+                (sidewalkStart + sidewalkEnd) / 2;
+
+            const offset =
+                urbanRoadWidth / 2 +
+                urbanSidewalkWidth / 2;
+
+            if (length > 0) {
+
+                createSidewalk(
+                    streetX - offset,
+                    center,
+                    urbanSidewalkWidth,
+                    length
+                );
+
+                createSidewalk(
+                    streetX + offset,
+                    center,
+                    urbanSidewalkWidth,
+                    length
+                );
+            }
+        }
+
+        segmentStart =
+            crossStreet.z - crossStreet.width / 2;
+    }
+}
+
+// =========================
+// URBAN PEDESTRIAN ALLEYS
+// =========================
+
+const urbanAlleyMaterial =
+    new THREE.MeshStandardMaterial({
+        color: 0x777c80,
+        roughness: 1
+    });
+
+function createUrbanAlley(x, z, width, length) {
+
+    const alley = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, length),
+        urbanAlleyMaterial
+    );
+
+    alley.rotation.x = -Math.PI / 2;
+    alley.position.set(x, 0.005, z);
+    alley.receiveShadow = true;
+
+    scene.add(alley);
+}
+
+// Commercial district through alley.
+
+createUrbanAlley(
+    0,
+    -137,
+    4,
+    34
+);
+
+// Commercial district dead-end alley.
+
+createUrbanAlley(
+    66,
+    -132,
+    4,
+    24
+);
+
+// Downtown through alley.
+
+createUrbanAlley(
+    -66,
+    -181,
+    4,
+    30
+);
 
 // HOUSE-BUILDING MATERIALS
 const houseMaterials = {
@@ -478,6 +773,379 @@ for (let street = 0; street < streetCount; street++) {
         }
     }
 }
+
+// =========================
+// COMMERCIAL BUILDINGS
+// =========================
+
+const commercialMaterials = {
+
+    roof: new THREE.MeshStandardMaterial({
+        color: 0x55595c,
+        roughness: 1
+    }),
+
+    glass: new THREE.MeshStandardMaterial({
+        color: 0x568a9e,
+        emissive: 0x142d38,
+        roughness: 0.25
+    }),
+
+    frame: new THREE.MeshStandardMaterial({
+        color: 0x34383b,
+        roughness: 0.8
+    }),
+
+    trim: new THREE.MeshStandardMaterial({
+        color: 0xe8dfcf,
+        roughness: 1
+    })
+};
+
+// COMMERCIAL STOREFRONT SIGNS
+
+function createCommercialSign(
+    text,
+    width,
+    height,
+    backgroundColor
+) {
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width = 1024;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = backgroundColor;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 12;
+
+    ctx.strokeRect(
+        16,
+        16,
+        canvas.width - 32,
+        canvas.height - 32
+    );
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 100px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText(
+        text,
+        canvas.width / 2,
+        canvas.height / 2,
+        canvas.width - 80
+    );
+
+    const texture = new THREE.CanvasTexture(canvas);
+
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    return new THREE.Mesh(
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshBasicMaterial({
+            map: texture
+        })
+    );
+}
+
+// REUSABLE COMMERCIAL BUILDING GENERATOR
+
+function createCommercialBuilding({
+    x,
+    z,
+    width,
+    depth,
+    height = 6,
+    color = 0xd8c5a8,
+    name = "SHOP",
+    signColor = "#594536",
+    rotation = 0
+}) {
+
+    const building = new THREE.Group();
+
+    const wallMaterial =
+        new THREE.MeshStandardMaterial({
+            color: color,
+            roughness: 1
+        });
+
+    // MAIN BUILDING BODY
+
+    const body = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            width,
+            height,
+            depth
+        ),
+        wallMaterial
+    );
+
+    body.position.y = height / 2;
+
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    building.add(body);
+
+    // FLAT ROOF
+
+    const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            width + 0.2,
+            0.3,
+            depth + 0.2
+        ),
+        commercialMaterials.roof
+    );
+
+    roof.position.y = height + 0.15;
+
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+
+    building.add(roof);
+
+    // FRONT FACADE
+
+    const frontZ = depth / 2;
+
+    // ENTRANCE FRAME
+
+    const doorFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            2.2,
+            3.1,
+            0.12
+        ),
+        commercialMaterials.frame
+    );
+
+    doorFrame.position.set(
+        0,
+        1.55,
+        frontZ + 0.06
+    );
+
+    building.add(doorFrame);
+
+    // GLASS ENTRANCE DOORS
+
+    for (const side of [-1, 1]) {
+
+        const door = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                0.94,
+                2.85,
+                0.06
+            ),
+            commercialMaterials.glass
+        );
+
+        door.position.set(
+            side * 0.51,
+            1.5,
+            frontZ + 0.14
+        );
+
+        building.add(door);
+    }
+
+    // STOREFRONT WINDOWS
+
+    const windowWidth = Math.min(
+        3.2,
+        (width - 3.5) / 2
+    );
+
+    const windowOffset =
+        1.5 + windowWidth / 2;
+
+    for (const side of [-1, 1]) {
+
+        const frame = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                windowWidth + 0.2,
+                2.4,
+                0.12
+            ),
+            commercialMaterials.frame
+        );
+
+        frame.position.set(
+            side * windowOffset,
+            1.9,
+            frontZ + 0.06
+        );
+
+        building.add(frame);
+
+        const glass = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                windowWidth,
+                2.2,
+                0.06
+            ),
+            commercialMaterials.glass
+        );
+
+        glass.position.set(
+            side * windowOffset,
+            1.9,
+            frontZ + 0.14
+        );
+
+        building.add(glass);
+    }
+
+    // HORIZONTAL FACADE TRIM
+
+    const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            width,
+            0.18,
+            0.16
+        ),
+        commercialMaterials.trim
+    );
+
+    trim.position.set(
+        0,
+        3.4,
+        frontZ + 0.08
+    );
+
+    building.add(trim);
+
+    // BUSINESS SIGN
+
+    const sign = createCommercialSign(
+        name,
+        Math.min(width - 1, 14),
+        1.5,
+        signColor
+    );
+
+    sign.position.set(
+        0,
+        height - 1.15,
+        frontZ + 0.18
+    );
+
+    building.add(sign);
+
+    // POSITION BUILDING
+
+    building.position.set(x, 0, z);
+    building.rotation.y = rotation;
+
+    scene.add(building);
+
+    // REGISTER BUILDING COLLISION
+
+    building.updateMatrixWorld(true);
+
+    const collider =
+        new THREE.Box3().setFromObject(body);
+
+    buildingColliders.push(collider);
+
+    return building;
+}
+
+// =========================
+// COMMERCIAL DISTRICT LAYOUT
+// =========================
+
+// WESTERN COMMERCIAL BLOCK
+
+createCommercialBuilding({
+    x: -69,
+    z: -137,
+    width: 32,
+    depth: 26,
+    height: 7,
+    color: 0xb7b89a,
+    name: "GROCERY",
+    signColor: "#356c45"
+});
+
+// CENTRAL COMMERCIAL BLOCK
+
+// West side of through alley
+
+createCommercialBuilding({
+    x: -17.5,
+    z: -137,
+    width: 27,
+    depth: 26,
+    height: 6,
+    color: 0xd9b48c,
+    name: "BAKERY",
+    signColor: "#8b4938"
+});
+
+// East side of through alley
+
+createCommercialBuilding({
+    x: 17.5,
+    z: -137,
+    width: 27,
+    depth: 26,
+    height: 6,
+    color: 0x9ab78b,
+    name: "PRODUCE",
+    signColor: "#486d32"
+});
+
+// EASTERN COMMERCIAL BLOCK
+
+// West side of dead-end alley
+
+createCommercialBuilding({
+    x: 58,
+    z: -133,
+    width: 12,
+    depth: 20,
+    height: 6,
+    color: 0xd3b49a,
+    name: "CAFE",
+    signColor: "#79563b"
+});
+
+// East side of dead-end alley
+
+createCommercialBuilding({
+    x: 77,
+    z: -133,
+    width: 18,
+    depth: 20,
+    height: 6,
+    color: 0xc69b89,
+    name: "RESTAURANT",
+    signColor: "#993c32"
+});
+
+// Building closing the dead-end alley
+
+createCommercialBuilding({
+    x: 69.5,
+    z: -147,
+    width: 33,
+    depth: 8,
+    height: 7,
+    color: 0xc9b7a3,
+    name: "DELI",
+    signColor: "#465e83",
+    rotation: Math.PI
+});
 
 // NPC CREATION
 function createHairTexture() {
@@ -3391,7 +4059,8 @@ function triggerGameOver(captureType) {
 
     staminaHUD.style.display = "none";
     ingredientHUD.hidden = true;
-    gameAnnouncement.hidden = true;
+    homeMarker.visible = false;
+    returnHomeMessage.style.display = "none";
 
     if (captureType === "chef") {
 
@@ -4329,10 +4998,12 @@ function dropAllIngredients() {
 
             // KEEP INGREDIENTS ON THE MAP
 
-            if (
-                Math.abs(x) > 98 ||
-                Math.abs(z) > 98
-            ) continue;
+if (
+    x < worldBounds.minX + 2 ||
+    x > worldBounds.maxX - 2 ||
+    z < worldBounds.minZ + 2 ||
+    z > worldBounds.maxZ - 2
+) continue;
 
             // AVOID OBSTACLES
 
@@ -4772,9 +5443,186 @@ function updateBatter(delta) {
     );
 }
 
+// =========================
+// RETURN HOME OBJECTIVE
+// =========================
+
+const homePosition = new THREE.Vector3(
+    7, 0.14, 6
+);
+
+const homeMarker = new THREE.Group();
+
+const homeMarkerRadius = 1.25;
+
+const homeMarkerDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(
+        homeMarkerRadius, 64
+    ),
+    new THREE.MeshBasicMaterial({
+        color: 0x33ff66,
+        transparent: true,
+        opacity: 0.30,
+        side: THREE.DoubleSide,
+        depthWrite: false
+    })
+);
+
+homeMarkerDisc.rotation.x = -Math.PI / 2;
+
+homeMarker.add(homeMarkerDisc);
+
+const homeMarkerRing = new THREE.Mesh(
+    new THREE.RingGeometry(
+        1.12, 1.25, 64
+    ),
+    new THREE.MeshBasicMaterial({
+        color: 0x33ff66,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        depthWrite: false
+    })
+);
+
+homeMarkerRing.rotation.x = -Math.PI / 2;
+homeMarkerRing.position.y = 0.005;
+
+homeMarker.add(homeMarkerRing);
+
+homeMarker.position.copy(homePosition);
+
+homeMarker.visible = false;
+
+scene.add(homeMarker);
+
+let returnHomeActive = false;
+let victoryReached = false;
+
+const returnHomeMessage =
+    document.createElement("div");
+
+returnHomeMessage.textContent =
+    "NOW RETURN HOME";
+
+Object.assign(returnHomeMessage.style, {
+    position: "fixed",
+    top: "25px",
+    left: "50%",
+    transform: "translateX(-50%)",
+    fontFamily: '"GubyBamBam", Impact, sans-serif',
+    fontSize: "36px",
+    color: "#ffcf61",
+    textShadow: "3px 3px 0 #49352a",
+    textAlign: "center",
+    pointerEvents: "none",
+    zIndex: "1000",
+    display: "none"
+});
+
+document.body.appendChild(returnHomeMessage);
+
+function updateHomeObjective(time) {
+
+    if (!gameStarted || gameOver || victoryReached) {
+        homeMarker.visible = false;
+        returnHomeMessage.style.display = "none";
+        return;
+    }
+
+    const inventoryComplete =
+        collectedCount === totalIngredients;
+
+    // ACTIVATE RETURN HOME OBJECTIVE
+
+    if (inventoryComplete && !returnHomeActive) {
+
+        returnHomeActive = true;
+
+        homeMarker.visible = true;
+
+        returnHomeMessage.style.display = "block";
+
+        console.log("OBJECTIVE: NOW RETURN HOME");
+    }
+
+    // CANCEL OBJECTIVE IF INGREDIENTS ARE LOST
+
+    if (!inventoryComplete && returnHomeActive) {
+
+        returnHomeActive = false;
+
+        homeMarker.visible = false;
+
+        returnHomeMessage.style.display = "none";
+
+        console.log("OBJECTIVE: RECOVER INGREDIENTS");
+    }
+
+    if (!returnHomeActive) return;
+
+    // GENTLE MARKER PULSE
+
+const markerPulse =
+    (Math.sin(time * 3) + 1) / 2;
+
+homeMarkerDisc.material.opacity =
+    0.20 + markerPulse * 0.35;
+
+homeMarkerRing.material.opacity =
+    0.45 + markerPulse * 0.55;
+
+    // CHECK WHETHER PLAYER HAS RETURNED HOME
+
+    const distanceToHome = Math.hypot(
+        bowl.position.x - homePosition.x,
+        bowl.position.z - homePosition.z
+    );
+
+    if (
+        distanceToHome <= homeMarkerRadius &&
+        bowl.position.y <= 0.5 &&
+        !bowlStunned
+    ) {
+
+        triggerVictory();
+    }
+}
+
+function triggerVictory() {
+
+    if (
+        victoryReached ||
+        gameOver ||
+        collectedCount !== totalIngredients
+    ) return;
+
+    victoryReached = true;
+
+    gameStarted = false;
+
+    returnHomeActive = false;
+
+    homeMarker.visible = false;
+
+    document.exitPointerLock();
+
+    gameAnnouncement.hidden = true;
+
+    returnHomeMessage.textContent =
+        "VICTORY!";
+
+    returnHomeMessage.style.display = "block";
+
+    console.log(
+        "VICTORY:",
+        selectedDifficulty
+    );
+}
+
 function animate() {
     requestAnimationFrame(animate);
-    if (gameOver) return;
+    if (gameOver || victoryReached) return;
     const delta = Math.min(clock.getDelta(), 0.05);
     const time = clock.elapsedTime;
     if (gameStarted) {
@@ -5291,6 +6139,7 @@ camera.lookAt(cameraTarget);
 if (gameStarted) {
     checkIngredientCollection();
     updateBatter(delta);
+    updateHomeObjective(time);
 }
     renderer.render(scene, camera);
     // CHEF CAPTURE DETECTION
