@@ -135,8 +135,7 @@ for (let street = 0; street < 5; street++) {
 
 
  // CONNECTOR ROADS — JOIN ALL FIVE RESIDENTIAL STREETS
-const connectorLength =
-    streetSpacing * (streetCount - 1) + roadWidth + 24;
+const connectorLength = worldWidth;
 
 const connectorPositions = [
     -roadLength / 2,
@@ -177,7 +176,34 @@ const sidewalkWidth = 2;
 const sidewalkOffset = roadWidth / 2 + sidewalkWidth / 2;
 const sidewalkLength = roadLength - roadWidth;
 
+// WALKABLE TERRAIN SURFACES
+
+const walkableSurfaces = [];
+
+function getGroundHeight(x, z) {
+
+    let height = 0;
+
+    for (const surface of walkableSurfaces) {
+
+        if (
+            x >= surface.minX &&
+            x <= surface.maxX &&
+            z >= surface.minZ &&
+            z <= surface.maxZ
+        ) {
+            height = Math.max(
+                height,
+                surface.height
+            );
+        }
+    }
+
+    return height;
+}
+
 function createSidewalk(x, z, width, length) {
+
     const sidewalk = new THREE.Mesh(
         new THREE.BoxGeometry(width, 0.16, length),
         sidewalkMaterial
@@ -185,7 +211,16 @@ function createSidewalk(x, z, width, length) {
 
     sidewalk.position.set(x, 0.04, z);
     sidewalk.receiveShadow = true;
+
     scene.add(sidewalk);
+
+    walkableSurfaces.push({
+        minX: x - width / 2,
+        maxX: x + width / 2,
+        minZ: z - length / 2,
+        maxZ: z + length / 2,
+        height: 0.12
+    });
 }
  
  // CONNECTOR ROAD SIDEWALKS — LEAVE ROAD CROSSINGS CLEAR
@@ -406,6 +441,25 @@ for (const street of urbanCrossStreets) {
     }
 }
 
+// CLOSE UNUSED NORTHERN URBAN CROSSINGS
+
+const northernmostStreet = urbanCrossStreets.reduce(
+    (north, street) =>
+        street.z < north.z ? street : north
+);
+
+for (const streetX of urbanStreetCenters) {
+
+    createSidewalk(
+        streetX,
+        northernmostStreet.z -
+            northernmostStreet.width / 2 -
+            urbanSidewalkWidth / 2,
+        urbanRoadWidth,
+        urbanSidewalkWidth
+    );
+}
+
 // VERTICAL URBAN ROADS
 
 for (const streetX of urbanStreetCenters) {
@@ -613,9 +667,26 @@ function collidesWithCharacter(x, z, radius, other, otherRadius) {
         combinedRadius * combinedRadius;
 }
 
+// =========================
+// WORLD BOUNDARY COLLISION
+// =========================
+
+function isOutsideWorld(x, z, radius = 0) {
+
+    return (
+        x - radius < worldBounds.minX ||
+        x + radius > worldBounds.maxX ||
+        z - radius < worldBounds.minZ ||
+        z + radius > worldBounds.maxZ
+    );
+}
+
 function moveWithCollision(object, dx, dz, radius, others = []) {
 
     function isBlocked(x, z) {
+            if (isOutsideWorld(x, z, radius)) {
+        return true;
+    }
         if (collidesWithStopSign(x, z, radius)) {
     return true;
 }
@@ -658,13 +729,21 @@ function moveWithCollision(object, dx, dz, radius, others = []) {
         return false;
     }
 
-    const nextX = object.position.x + dx;
+    const nextX = THREE.MathUtils.clamp(
+    object.position.x + dx,
+    worldBounds.minX + radius,
+    worldBounds.maxX - radius
+);
 
     if (!isBlocked(nextX, object.position.z)) {
         object.position.x = nextX;
     }
 
-    const nextZ = object.position.z + dz;
+    const nextZ = THREE.MathUtils.clamp(
+    object.position.z + dz,
+    worldBounds.minZ + radius,
+    worldBounds.maxZ - radius
+);
 
     if (!isBlocked(object.position.x, nextZ)) {
         object.position.z = nextZ;
@@ -1835,6 +1914,410 @@ for (const street of urbanCrossStreets) {
 }
 
 console.log("Urban road barricades: 6");
+// =========================
+// RESIDENTIAL ROAD CLOSURES
+// =========================
+
+for (const connectorZ of connectorPositions) {
+
+    createRoadBarricade(
+        worldBounds.minX + 2,
+        connectorZ,
+        roadWidth,
+        Math.PI / 2
+    );
+
+    createRoadBarricade(
+        worldBounds.maxX - 2,
+        connectorZ,
+        roadWidth,
+        -Math.PI / 2
+    );
+}
+
+console.log("Residential road barricades: 4");
+
+// =========================
+// PERIMETER CONSTRUCTION
+// =========================
+
+const perimeterMaterials = {
+
+    brick: new THREE.MeshStandardMaterial({
+        color: 0xa45c43,
+        roughness: 1
+    }),
+
+    stone: new THREE.MeshStandardMaterial({
+        color: 0xc5bbae,
+        roughness: 0.9
+    }),
+
+    wood: new THREE.MeshStandardMaterial({
+        color: 0xb58b59,
+        roughness: 1
+    }),
+
+    darkWood: new THREE.MeshStandardMaterial({
+        color: 0x805b37,
+        roughness: 1
+    })
+};
+
+// PROCEDURAL BRICK TEXTURE
+
+const perimeterBrickCanvas =
+    document.createElement("canvas");
+
+perimeterBrickCanvas.width = 256;
+perimeterBrickCanvas.height = 128;
+
+const brickCtx =
+    perimeterBrickCanvas.getContext("2d");
+
+brickCtx.fillStyle = "#b6a497";
+brickCtx.fillRect(0, 0, 256, 128);
+
+const brickColors = [
+    "#a45c43",
+    "#98513c",
+    "#ad654b",
+    "#b16b50"
+];
+
+for (let row = 0; row < 4; row++) {
+
+    const offset = row % 2 === 0 ? 0 : -32;
+
+    for (let col = 0; col < 5; col++) {
+
+        brickCtx.fillStyle =
+            brickColors[
+                (row * 3 + col) % brickColors.length
+            ];
+
+        brickCtx.fillRect(
+            col * 64 + offset + 2,
+            row * 32 + 2,
+            60,
+            28
+        );
+    }
+}
+
+const perimeterBrickTexture =
+    new THREE.CanvasTexture(perimeterBrickCanvas);
+
+perimeterBrickTexture.colorSpace =
+    THREE.SRGBColorSpace;
+
+perimeterBrickTexture.wrapS =
+    THREE.RepeatWrapping;
+
+perimeterBrickTexture.wrapT =
+    THREE.RepeatWrapping;
+
+    function createGardenWall(x, z, length, rotation) {
+
+    const wall = new THREE.Group();
+
+    const brickTexture =
+        perimeterBrickTexture.clone();
+
+    brickTexture.repeat.set(
+        length / 2.4,
+        4
+    );
+
+    brickTexture.needsUpdate = true;
+
+    const brickMaterial =
+        new THREE.MeshStandardMaterial({
+            map: brickTexture,
+            roughness: 1
+        });
+
+    // MAIN BRICK WALL
+
+    const body = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            length, 4, 0.5
+        ),
+        brickMaterial
+    );
+
+    body.position.y = 2;
+    body.receiveShadow = true;
+    body.castShadow = true;
+
+    wall.add(body);
+
+    // STONE COPING
+
+    const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(
+            length, 0.18, 0.7
+        ),
+        perimeterMaterials.stone
+    );
+
+    cap.position.y = 4.09;
+    wall.add(cap);
+
+    // SUPPORT PILLARS
+
+    const sections = Math.ceil(length / 8);
+    const pillarCount = sections + 1;
+
+    const pillars = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(
+            0.8, 4.4, 0.8
+        ),
+        perimeterMaterials.brick,
+        pillarCount
+    );
+
+    const pillarCaps = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(
+            0.95, 0.2, 0.95
+        ),
+        perimeterMaterials.stone,
+        pillarCount
+    );
+
+    const dummy = new THREE.Object3D();
+
+    for (let i = 0; i < pillarCount; i++) {
+
+        const px =
+            -length / 2 +
+            i * length / sections;
+
+        dummy.position.set(px, 2.2, 0);
+        dummy.updateMatrix();
+
+        pillars.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.y = 4.5;
+        dummy.updateMatrix();
+
+        pillarCaps.setMatrixAt(i, dummy.matrix);
+    }
+
+    pillars.instanceMatrix.needsUpdate = true;
+    pillarCaps.instanceMatrix.needsUpdate = true;
+
+    pillars.castShadow = true;
+    pillars.receiveShadow = true;
+
+    wall.add(pillars, pillarCaps);
+
+    wall.position.set(x, 0, z);
+    wall.rotation.y = rotation;
+
+    scene.add(wall);
+
+    wall.updateMatrixWorld(true);
+
+    buildingColliders.push(
+        new THREE.Box3().setFromObject(wall)
+    );
+
+    return wall;
+}
+
+function createPrivacyFence(x, z, length, rotation) {
+
+    const fence = new THREE.Group();
+
+    const boardCount = Math.ceil(length / 0.3);
+    const boardWidth = length / boardCount;
+
+    const boards = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(
+            boardWidth - 0.008,
+            3,
+            0.12
+        ),
+        perimeterMaterials.wood,
+        boardCount
+    );
+
+    const dummy = new THREE.Object3D();
+
+    const woodColors = [
+        new THREE.Color(0xffffff),
+        new THREE.Color(0xeedbc5),
+        new THREE.Color(0xdac3aa)
+    ];
+
+    // VERTICAL FENCE BOARDS
+
+    for (let i = 0; i < boardCount; i++) {
+
+        dummy.position.set(
+            -length / 2 +
+                (i + 0.5) * boardWidth,
+            1.5,
+            0
+        );
+
+        dummy.updateMatrix();
+
+        boards.setMatrixAt(i, dummy.matrix);
+
+        boards.setColorAt(
+            i,
+            woodColors[i % woodColors.length]
+        );
+    }
+
+    boards.instanceMatrix.needsUpdate = true;
+    boards.instanceColor.needsUpdate = true;
+
+    boards.castShadow = true;
+    boards.receiveShadow = true;
+
+    fence.add(boards);
+
+    // HORIZONTAL SUPPORT RAILS
+
+    for (const y of [0.65, 2.35]) {
+
+        const rail = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                length, 0.18, 0.18
+            ),
+            perimeterMaterials.darkWood
+        );
+
+        rail.position.set(0, y, 0);
+        fence.add(rail);
+    }
+
+    // SUPPORT POSTS
+
+    const sections = Math.ceil(length / 3);
+    const postCount = sections + 1;
+
+    const posts = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(
+            0.28, 3.2, 0.28
+        ),
+        perimeterMaterials.darkWood,
+        postCount
+    );
+
+    for (let i = 0; i < postCount; i++) {
+
+        dummy.position.set(
+            -length / 2 +
+                i * length / sections,
+            1.6,
+            0
+        );
+
+        dummy.updateMatrix();
+
+        posts.setMatrixAt(i, dummy.matrix);
+    }
+
+    posts.instanceMatrix.needsUpdate = true;
+    posts.castShadow = true;
+
+    fence.add(posts);
+
+    fence.position.set(x, 0, z);
+    fence.rotation.y = rotation;
+
+    scene.add(fence);
+
+    fence.updateMatrixWorld(true);
+
+    buildingColliders.push(
+        new THREE.Box3().setFromObject(fence)
+    );
+
+    return fence;
+}
+
+// =========================
+// INSTALL WORLD PERIMETER
+// =========================
+
+const perimeterTransitionZ =
+    -roadLength / 2;
+
+const perimeterWestX =
+    worldBounds.minX + 0.5;
+
+const perimeterEastX =
+    worldBounds.maxX - 0.5;
+
+const perimeterNorthZ =
+    worldBounds.minZ + 0.5;
+
+const perimeterSouthZ =
+    worldBounds.maxZ - 0.5;
+
+const perimeterWidth =
+    perimeterEastX - perimeterWestX;
+
+const gardenWallLength =
+    perimeterTransitionZ - perimeterNorthZ;
+
+const gardenWallCenterZ =
+    (perimeterTransitionZ + perimeterNorthZ) / 2;
+
+const privacyFenceLength =
+    perimeterSouthZ - perimeterTransitionZ;
+
+const privacyFenceCenterZ =
+    (perimeterSouthZ + perimeterTransitionZ) / 2;
+
+// NORTHERN GARDEN WALL
+
+createGardenWall(
+    worldCenterX,
+    perimeterNorthZ,
+    perimeterWidth,
+    0
+);
+
+// SOUTHERN PRIVACY FENCE
+
+createPrivacyFence(
+    worldCenterX,
+    perimeterSouthZ,
+    perimeterWidth,
+    0
+);
+
+// EASTERN AND WESTERN PERIMETERS
+
+for (const x of [
+    perimeterWestX,
+    perimeterEastX
+]) {
+
+    createGardenWall(
+        x,
+        gardenWallCenterZ,
+        gardenWallLength,
+        Math.PI / 2
+    );
+
+    createPrivacyFence(
+        x,
+        privacyFenceCenterZ,
+        privacyFenceLength,
+        Math.PI / 2
+    );
+}
+
+console.log("Garden wall sections: 3");
+console.log("Privacy fence sections: 3");
+console.log("Dashland perimeter complete");
 
 // NPC CREATION
 function createHairTexture() {
@@ -2483,7 +2966,11 @@ rightSleeve.position.y = -sleeveLength / 2 + 0.025;
 rightSleeve.castShadow = true;
 rightArm.add(rightSleeve);
 
-npc.position.set(x, 0, z);
+position: new THREE.Vector3(
+    x,
+    getGroundHeight(x, z),
+    z
+),
 
     scene.add(npc);
 npc.userData.leftLeg = leftLeg;
@@ -2816,7 +3303,8 @@ const previousWaypoint =
         runSpeed: 7.5,
 
         detectionRadius: 15,
-
+        lastKnownPosition: null,
+        lastSeenTime: -Infinity,
         state: "wander",
 
         stunTimer: 0,
@@ -3108,6 +3596,318 @@ bowl.add(mouth);
 // SHADOW / CHARACTER PLACEMENT
 bowl.position.set(0, 0, 0);
 
+// =========================
+// DASHLAND MONUMENT
+// =========================
+
+const dashlandMonument = new THREE.Group();
+
+const monumentMaterials = {
+
+    stone: new THREE.MeshStandardMaterial({
+        color: 0xb5b2a9,
+        roughness: 0.9
+    }),
+
+    bronze: new THREE.MeshStandardMaterial({
+        color: 0xb58b48,
+        metalness: 0.65,
+        roughness: 0.4,
+        side: THREE.DoubleSide
+    }),
+
+    darkBronze: new THREE.MeshStandardMaterial({
+        color: 0x79552d,
+        metalness: 0.65,
+        roughness: 0.45,
+        side: THREE.DoubleSide
+    }),
+
+    paving: new THREE.MeshStandardMaterial({
+        color: 0xc9c7bd,
+        roughness: 1
+    }),
+
+    soil: new THREE.MeshStandardMaterial({
+        color: 0x594330,
+        roughness: 1
+    })
+};
+
+// PAVED MONUMENT PLAZA
+
+const monumentPlaza = new THREE.Mesh(
+    new THREE.BoxGeometry(16, 0.16, 18),
+    monumentMaterials.paving
+);
+
+monumentPlaza.position.y = 0.04;
+walkableSurfaces.push({
+    minX: -8,
+    maxX: 8,
+    minZ: -229,
+    maxZ: -211,
+    height: 0.12
+});
+monumentPlaza.receiveShadow = true;
+
+dashlandMonument.add(monumentPlaza);
+
+// LOWER PEDESTAL
+
+const monumentBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+        2.5, 2.7, 0.4, 64
+    ),
+    monumentMaterials.stone
+);
+
+monumentBase.position.y = 0.32;
+monumentBase.castShadow = true;
+monumentBase.receiveShadow = true;
+
+dashlandMonument.add(monumentBase);
+
+// UPPER PEDESTAL
+
+const monumentPedestal = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+        2.1, 2.1, 1.2, 64
+    ),
+    monumentMaterials.stone
+);
+
+monumentPedestal.position.y = 1.12;
+monumentPedestal.castShadow = true;
+monumentPedestal.receiveShadow = true;
+
+dashlandMonument.add(monumentPedestal);
+
+// CLONE THE ORIGINAL BOWL CHARACTER
+
+const bowlStatue = bowl.clone(true);
+
+// REPLACE STATUE MATERIALS ONLY
+
+bowlStatue.traverse(object => {
+
+    if (!object.isMesh) return;
+
+    const originalMaterial = object.material;
+
+    const isDark =
+        originalMaterial === blackMaterial ||
+        originalMaterial === legMaterial;
+
+    object.material = isDark
+        ? monumentMaterials.darkBronze
+        : monumentMaterials.bronze;
+
+    object.castShadow = true;
+    object.receiveShadow = true;
+});
+
+// ENLARGE THE STATUE
+
+bowlStatue.scale.setScalar(3.5);
+bowlStatue.rotation.set(0, 0, 0);
+bowlStatue.position.set(0, 0, 0);
+
+bowlStatue.updateMatrixWorld(true);
+
+// ALIGN STATUE FEET WITH PEDESTAL
+
+const statueBounds =
+    new THREE.Box3().setFromObject(bowlStatue);
+
+bowlStatue.position.y =
+    1.72 - statueBounds.min.y;
+
+dashlandMonument.add(bowlStatue);
+
+// WELCOME TO DASHLAND PLAQUE
+
+const plaqueCanvas =
+    document.createElement("canvas");
+
+plaqueCanvas.width = 1024;
+plaqueCanvas.height = 320;
+
+const plaqueCtx =
+    plaqueCanvas.getContext("2d");
+
+plaqueCtx.fillStyle = "#493722";
+plaqueCtx.fillRect(0, 0, 1024, 320);
+
+plaqueCtx.strokeStyle = "#d6b477";
+plaqueCtx.lineWidth = 12;
+
+plaqueCtx.strokeRect(16, 16, 992, 288);
+
+plaqueCtx.fillStyle = "#f1d6a0";
+plaqueCtx.textAlign = "center";
+plaqueCtx.textBaseline = "middle";
+
+plaqueCtx.font = "bold 76px Arial";
+plaqueCtx.fillText("WELCOME TO", 512, 95);
+
+plaqueCtx.font = "bold 126px Arial";
+plaqueCtx.fillText("DASHLAND", 512, 220);
+
+const plaqueTexture =
+    new THREE.CanvasTexture(plaqueCanvas);
+
+plaqueTexture.colorSpace =
+    THREE.SRGBColorSpace;
+
+const monumentPlaque = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 1),
+    new THREE.MeshBasicMaterial({
+        map: plaqueTexture
+    })
+);
+
+monumentPlaque.position.set(
+    0, 1.12, 2.13
+);
+
+dashlandMonument.add(monumentPlaque);
+
+// DECORATIVE FLOWER MATERIALS
+
+const monumentFlowerColors = [
+    0xe45c72,
+    0xffd45c,
+    0xfff4e8,
+    0xb58cdb
+].map(color =>
+    new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.8
+    })
+);
+
+const flowerStemMaterial =
+    new THREE.MeshStandardMaterial({
+        color: 0x397a35,
+        roughness: 1
+    });
+
+const flowerStemGeometry =
+    new THREE.CylinderGeometry(
+        0.025, 0.035, 0.35, 6
+    );
+
+const flowerHeadGeometry =
+    new THREE.SphereGeometry(
+        0.13, 8, 6
+    );
+
+// REUSABLE FLOWER BED GENERATOR
+
+function createMonumentFlowerBed(x, z) {
+
+    const bed = new THREE.Group();
+
+    const border = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            1.8, 1.85, 0.3, 40
+        ),
+        monumentMaterials.stone
+    );
+
+    border.position.y = 0.27;
+    bed.add(border);
+
+    const soil = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            1.6, 1.6, 0.08, 40
+        ),
+        monumentMaterials.soil
+    );
+
+    soil.position.y = 0.43;
+    bed.add(soil);
+
+    // TWO CIRCULAR ROWS OF FLOWERS
+
+    for (const radius of [0.65, 1.3]) {
+
+        const count = radius < 1 ? 8 : 16;
+
+        for (let i = 0; i < count; i++) {
+
+            const angle =
+                i / count * Math.PI * 2;
+
+            const fx = Math.cos(angle) * radius;
+            const fz = Math.sin(angle) * radius;
+
+            const stem = new THREE.Mesh(
+                flowerStemGeometry,
+                flowerStemMaterial
+            );
+
+            stem.position.set(fx, 0.62, fz);
+            bed.add(stem);
+
+            const flower = new THREE.Mesh(
+                flowerHeadGeometry,
+                monumentFlowerColors[
+                    i % monumentFlowerColors.length
+                ]
+            );
+
+            flower.position.set(fx, 0.83, fz);
+            flower.scale.y = 0.65;
+
+            bed.add(flower);
+        }
+    }
+
+    bed.position.set(x, 0, z);
+
+    dashlandMonument.add(bed);
+}
+
+createMonumentFlowerBed(-5.5, 0);
+createMonumentFlowerBed(5.5, 0);
+
+// POSITION THE COMPLETE MONUMENT
+
+dashlandMonument.position.set(
+    0, 0, -220
+);
+
+scene.add(dashlandMonument);
+
+// REGISTER MONUMENT COLLISION
+
+dashlandMonument.updateMatrixWorld(true);
+
+const monumentCollider =
+    new THREE.Box3().setFromObject(
+        monumentBase
+    );
+
+monumentCollider.union(
+    new THREE.Box3().setFromObject(
+        monumentPedestal
+    )
+);
+
+monumentCollider.union(
+    new THREE.Box3().setFromObject(
+        bowlStatue
+    )
+);
+
+buildingColliders.push(monumentCollider);
+
+console.log(
+    "Dashland monument constructed"
+);
+
 // MOVEMENT
 const keys = {};
 
@@ -3332,7 +4132,11 @@ beginButton.addEventListener('click', async () => {
 const bowlWalkSpeed = 5;
 const bowlSprintSpeed = 9;
 const maxStamina = 100;
-const staminaDrain = 20;
+const staminaDrainByDifficulty = {
+    undercooked: 0,
+    baked: 14,
+    burnt: 12.5
+};
 const staminaRegen = 15;
 const staminaRecoveryThreshold = 20;
 
@@ -3398,7 +4202,8 @@ function findEscapeDirection(npc, desiredDirection) {
             npc.position.z + direction.z * lookAhead;
 
         if (
-            !collidesWithBuilding(testX, testZ, 0.55) &&
+    !isOutsideWorld(testX, testZ, 0.55) &&
+    !collidesWithBuilding(testX, testZ, 0.55) &&
             !collidesWithStopSign(testX, testZ, 0.55) &&
             !collidesWithCharacter(
                 testX, testZ, 0.55, bowl, 0.75
@@ -3506,10 +4311,13 @@ console.log(
     chefNavigationCorners.length
 );
 
-function getChefNavigationTarget(chef, time) {
+function getChefNavigationTarget(
+    chef,
+    time,
+    destination = bowl.position
+) {
 
     const start = chef.npc.position;
-    const destination = bowl.position;
 
     // DIRECT PURSUIT WHEN POSSIBLE
 
@@ -4183,11 +4991,18 @@ if (civilian &&
     const correctedPosition =
         vehicle.car.localToWorld(local);
 
-    if (!collidesWithBuilding(
+    if (
+    !isOutsideWorld(
         correctedPosition.x,
         correctedPosition.z,
         radius
-    )) {
+    ) &&
+    !collidesWithBuilding(
+        correctedPosition.x,
+        correctedPosition.z,
+        radius
+    )
+) {
         object.position.x = correctedPosition.x;
         object.position.z = correctedPosition.z;
     }
@@ -4602,7 +5417,13 @@ let bowlImpactImmunity = 0;
 const bowlImpactVelocity = new THREE.Vector3();
 const bowlImpactSpin = new THREE.Vector3();
 
-const bowlGroundY = bowl.position.y;
+function getBowlGroundY() {
+
+    return getGroundHeight(
+        bowl.position.x,
+        bowl.position.z
+    );
+}
 
 function hitBowl(vehicle) {
 
@@ -4647,7 +5468,7 @@ function updateBowlImpact(delta) {
     bowlStunTimer -= delta;
 
     if (
-        bowl.position.y > bowlGroundY ||
+        bowl.position.y > getBowlGroundY() ||
         bowlImpactVelocity.y > 0
     ) {
 
@@ -4672,9 +5493,9 @@ function updateBowlImpact(delta) {
         bowl.rotation.z +=
             bowlImpactSpin.z * delta;
 
-        if (bowl.position.y <= bowlGroundY) {
+        if (bowl.position.y <= getBowlGroundY()) {
 
-            bowl.position.y = bowlGroundY;
+            bowl.position.y = getBowlGroundY();
 
             bowlImpactVelocity.set(0, 0, 0);
             bowlImpactSpin.set(0, 0, 0);
@@ -4688,8 +5509,10 @@ function updateBowlImpact(delta) {
 
         bowlStunned = false;
         bowlImpactImmunity = 1.5;
+        velocityY = 0;
+isGrounded = true;
 
-        bowl.position.y = bowlGroundY;
+        bowl.position.y = getBowlGroundY();
 
         bowl.rotation.x = 0;
         bowl.rotation.z = 0;
@@ -4716,7 +5539,9 @@ const pedestrians = [...civilians, ...chefs];
 
         const z = npc.position.z +
             candidate.z * lookAhead;
-
+        if (isOutsideWorld(x, z, 0.55)) {
+            return false;
+        }
         if (collidesWithBuilding(x, z, 0.55)) {
             return false;
         }
@@ -4898,24 +5723,52 @@ const distanceToBowl = Math.hypot(
     npc.position.z - bowl.position.z
 );
 
+const detectionRadius =
+    selectedDifficulty === "burnt"
+        ? 25
+        : chef.detectionRadius;
+
 const canSeeBowl =
-    distanceToBowl < chef.detectionRadius &&
+    distanceToBowl < detectionRadius &&
     hasLineOfSight(npc, bowl);
 
-if (selectedDifficulty === "burnt" || canSeeBowl) {
+if (canSeeBowl) {
 
     chef.state = "chase";
 
+    chef.lastKnownPosition =
+        bowl.position.clone();
+
+    chef.lastSeenTime = time;
+
 } else if (chef.state === "chase") {
 
-    chef.state = "recover";
-    chef.navigationTarget = null;
-chef.navigationTimer = 0;
+    const canInvestigate =
+        selectedDifficulty === "burnt" &&
+        chef.lastKnownPosition !== null &&
+        time - chef.lastSeenTime < 5 &&
+        Math.hypot(
+            npc.position.x -
+                chef.lastKnownPosition.x,
+            npc.position.z -
+                chef.lastKnownPosition.z
+        ) > 1;
 
-    chef.currentWaypoint =
-        findNearestWaypoint(npc.position);
+    if (!canInvestigate) {
 
-    chef.previousWaypoint = -1;
+        chef.state = "recover";
+
+        chef.lastKnownPosition = null;
+        chef.lastSeenTime = -Infinity;
+
+        chef.navigationTarget = null;
+        chef.navigationTimer = 0;
+
+        chef.currentWaypoint =
+            findNearestWaypoint(npc.position);
+
+        chef.previousWaypoint = -1;
+    }
 }
 
 // CHASE BEHAVIOR
@@ -4927,8 +5780,16 @@ if (chef.state === "chase") {
             ? chef.walkSpeed
             : chef.runSpeed;
 
-    const navigationTarget =
-    getChefNavigationTarget(chef, time);
+    const pursuitDestination = canSeeBowl
+    ? bowl.position
+    : chef.lastKnownPosition;
+
+const navigationTarget =
+    getChefNavigationTarget(
+        chef,
+        time,
+        pursuitDestination
+    );
 
 const direction = new THREE.Vector3(
     navigationTarget.x - npc.position.x,
@@ -5043,7 +5904,12 @@ const direction = new THREE.Vector3(
 
     // SELECT NEXT WAYPOINT
 
-    if (npc.position.distanceTo(target) < 0.001) {
+    if (
+    Math.hypot(
+        npc.position.x - target.x,
+        npc.position.z - target.z
+    ) < 0.001
+) {
 chef.state = "wander";
         const neighbors =
             npcWaypoints[chef.currentWaypoint].neighbors;
@@ -5162,6 +6028,7 @@ function triggerGameOver(captureType) {
     document.exitPointerLock();
 
     staminaHUD.style.display = "none";
+    minimap.style.display = "none";
     ingredientHUD.hidden = true;
     homeMarker.visible = false;
     returnHomeMessage.style.display = "none";
@@ -6310,6 +7177,677 @@ console.log(
     ingredients.length
 );
 
+// =========================
+// BURNT ENERGY PICKUPS
+// =========================
+
+const energyPickups = [];
+
+const energyRespawnTime = 60;
+const energyPickupRadius = 1.35;
+
+// LIGHTNING BOLT OUTLINE
+
+const boltPoints = [
+    [0.10, 0.85],
+    [-0.45, -0.05],
+    [-0.05, -0.05],
+    [-0.20, -0.85],
+    [0.50, 0.25],
+    [0.08, 0.25],
+    [0.30, 0.85]
+];
+
+const energyCoreMaterial =
+    new THREE.MeshStandardMaterial({
+        color: 0x55ff77,
+        emissive: 0x00ff44,
+        emissiveIntensity: 2,
+        roughness: 0.3
+    });
+
+const energyGlowMaterial =
+    new THREE.MeshBasicMaterial({
+        color: 0x39ff70,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+    });
+
+// BUILD SHARED LIGHTNING GEOMETRY
+
+function createBoltOutlineGeometry(radius) {
+
+    const shape = new THREE.Shape();
+
+    boltPoints.forEach(([x, y], index) => {
+
+        if (index === 0) {
+            shape.moveTo(x, y);
+        } else {
+            shape.lineTo(x, y);
+        }
+    });
+
+    shape.closePath();
+
+    return boltPoints.map(([x, y], index) => {
+
+        const next =
+            boltPoints[(index + 1) % boltPoints.length];
+
+        const start =
+            new THREE.Vector3(x, y, 0);
+
+        const end =
+            new THREE.Vector3(next[0], next[1], 0);
+
+        const direction =
+            end.clone().sub(start);
+
+        return {
+            geometry: new THREE.CylinderGeometry(
+                radius,
+                radius,
+                direction.length(),
+                8
+            ),
+
+            position: start.clone()
+                .add(end)
+                .multiplyScalar(0.5),
+
+            rotation: new THREE.Quaternion()
+                .setFromUnitVectors(
+                    new THREE.Vector3(0, 1, 0),
+                    direction.normalize()
+                )
+        };
+    });
+}
+
+const energyCoreGeometry =
+    createBoltOutlineGeometry(0.035);
+
+const energyGlowGeometry =
+    createBoltOutlineGeometry(0.095);
+
+function createEnergyBolt() {
+
+    const bolt = new THREE.Group();
+
+    for (const [segments, material] of [
+        [energyCoreGeometry, energyCoreMaterial],
+        [energyGlowGeometry, energyGlowMaterial]
+    ]) {
+
+        for (const segment of segments) {
+
+            const mesh = new THREE.Mesh(
+                segment.geometry,
+                material
+            );
+
+            mesh.position.copy(segment.position);
+            mesh.quaternion.copy(segment.rotation);
+
+            bolt.add(mesh);
+        }
+    }
+
+    return bolt;
+}
+
+function createEnergyPickup(x, z) {
+
+    const root = new THREE.Group();
+
+    const bolt = createEnergyBolt();
+
+    bolt.position.y = 1.25;
+
+    root.add(bolt);
+
+    // PULSING GREEN GROUND RING
+
+    const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.85, 0.94, 64),
+
+        new THREE.MeshBasicMaterial({
+            color: 0x39ff70,
+            transparent: true,
+            opacity: 0.65,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        })
+    );
+
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.035;
+
+    root.add(ring);
+
+    root.position.set(
+        x,
+        getGroundHeight(x, z),
+        z
+    );
+
+    scene.add(root);
+
+    energyPickups.push({
+        root: root,
+        bolt: bolt,
+        ring: ring,
+        collected: false,
+        respawnTimer: 0
+    });
+}
+
+function initializeEnergyPickups() {
+
+    if (selectedDifficulty !== "burnt") return;
+
+    if (energyPickups.length > 0) return;
+
+    const spawnLocations = [
+
+        // RESIDENTIAL DISTRICT
+
+        [-35, 6],
+        [49, -30],
+        [-91, 60],
+        [7, 60],
+
+        // COMMERCIAL DISTRICT
+
+        [-69, -152.5],
+        [0, -129],
+        [49.5, -139],
+        [77, -121.5],
+
+        // DOWNTOWN DISTRICT
+
+        [-77, -194.5],
+        [0, -181],
+        [49.5, -180],
+        [69, -194.5]
+    ];
+
+    for (const [x, z] of spawnLocations) {
+
+        if (
+            isOutsideWorld(x, z, 1) ||
+            collidesWithBuilding(x, z, 1) ||
+            collidesWithStopSign(x, z, 1)
+        ) {
+
+            console.warn(
+                "OBSTRUCTED ENERGY SPAWN:",
+                x, z
+            );
+
+            continue;
+        }
+
+        createEnergyPickup(x, z);
+    }
+
+    console.log(
+        "Energy pickups spawned:",
+        energyPickups.length
+    );
+}
+
+function updateEnergyPickups(time, delta) {
+
+    if (
+        !gameStarted ||
+        gameOver ||
+        selectedDifficulty !== "burnt"
+    ) {
+        return;
+    }
+
+    for (const pickup of energyPickups) {
+
+        // RESPAWN COUNTDOWN
+
+        if (pickup.collected) {
+
+            pickup.respawnTimer -= delta;
+
+            if (pickup.respawnTimer <= 0) {
+
+                pickup.collected = false;
+                pickup.root.visible = true;
+
+            } else {
+                continue;
+            }
+        }
+
+        // ROTATING LIGHTNING BOLT
+
+        pickup.bolt.rotation.y =
+            time * Math.PI * 2 / 6;
+
+        // GENTLE FLOATING
+
+        pickup.bolt.position.y =
+            1.25 +
+            Math.sin(time * Math.PI * 2 / 3.5)
+                * 0.15;
+
+        // PULSING GREEN RING
+
+        const pulse = (time % 2) / 2;
+
+        const ringScale =
+            0.65 + pulse * 1.65;
+
+        pickup.ring.scale.set(
+            ringScale,
+            ringScale,
+            1
+        );
+
+        pickup.ring.material.opacity =
+            0.65 * (1 - pulse);
+
+        // COLLECTION REQUIREMENTS
+
+        if (
+            bowlStunned ||
+            stamina >= maxStamina
+        ) {
+            continue;
+        }
+
+        const distance = Math.hypot(
+            bowl.position.x -
+                pickup.root.position.x,
+
+            bowl.position.z -
+                pickup.root.position.z
+        );
+
+        const heightDifference = Math.abs(
+            bowl.position.y -
+                pickup.root.position.y
+        );
+
+        if (
+            distance <= energyPickupRadius &&
+            heightDifference <= 1.5
+        ) {
+
+            // FULL ENERGY RESTORATION
+
+            stamina = maxStamina;
+            exhausted = false;
+
+            // HIDE PICKUP AND START TIMER
+
+            pickup.collected = true;
+            pickup.root.visible = false;
+
+            pickup.respawnTimer =
+                energyRespawnTime;
+
+            console.log(
+                "ENERGY COLLECTED: STAMINA RESTORED!"
+            );
+        }
+    }
+}
+
+// =========================
+// CIRCULAR MINIMAP
+// =========================
+
+const minimapSize = 220;
+const minimapRadius = 30;
+const minimapScale =
+    minimapSize / (minimapRadius * 2);
+
+const minimap = document.createElement("canvas");
+
+minimap.id = "minimap";
+minimap.width = minimapSize * 2;
+minimap.height = minimapSize * 2;
+
+Object.assign(minimap.style, {
+    position: "fixed",
+    top: "20px",
+    left: "20px",
+    width: `${minimapSize}px`,
+    height: `${minimapSize}px`,
+    borderRadius: "50%",
+    border: "3px solid #303438",
+    boxShadow: "0 3px 12px #0008",
+    pointerEvents: "none",
+    zIndex: "10",
+    display: "none"
+});
+
+document.body.appendChild(minimap);
+
+const minimapContext =
+    minimap.getContext("2d");
+
+minimapContext.scale(2, 2);
+
+let minimapWorld = null;
+let lastMinimapUpdate = -Infinity;
+
+function buildMinimapWorld() {
+
+    const pixelsPerUnit = 4;
+
+    minimapWorld =
+        document.createElement("canvas");
+
+    minimapWorld.width =
+        worldWidth * pixelsPerUnit;
+
+    minimapWorld.height =
+        worldLength * pixelsPerUnit;
+
+    const ctx =
+        minimapWorld.getContext("2d");
+
+    ctx.scale(pixelsPerUnit, pixelsPerUnit);
+
+    ctx.translate(
+        -worldBounds.minX,
+        -worldBounds.minZ
+    );
+
+    // GRASS
+
+    ctx.fillStyle = "#638c50";
+
+    ctx.fillRect(
+        worldBounds.minX,
+        worldBounds.minZ,
+        worldWidth,
+        worldLength
+    );
+
+    // SIDEWALKS AND WALKABLE SURFACES
+
+    ctx.fillStyle = "#c9c7bd";
+
+    for (const surface of walkableSurfaces) {
+
+        ctx.fillRect(
+            surface.minX,
+            surface.minZ,
+            surface.maxX - surface.minX,
+            surface.maxZ - surface.minZ
+        );
+    }
+
+    // ROADS AND ALLEYS
+
+    scene.updateMatrixWorld(true);
+
+    scene.traverse(object => {
+
+        if (!object.isMesh) return;
+
+        const isRoad =
+            object.material === roadMaterial;
+
+        const isAlley =
+            object.material === urbanAlleyMaterial;
+
+        if (!isRoad && !isAlley) return;
+
+        const bounds =
+            new THREE.Box3().setFromObject(object);
+
+        ctx.fillStyle = isRoad
+            ? "#45494d"
+            : "#777c80";
+
+        ctx.fillRect(
+            bounds.min.x,
+            bounds.min.z,
+            bounds.max.x - bounds.min.x,
+            bounds.max.z - bounds.min.z
+        );
+    });
+
+    // BUILDINGS AND SOLID OBSTACLES
+
+    for (const bounds of buildingColliders) {
+
+        const width =
+            bounds.max.x - bounds.min.x;
+
+        const length =
+            bounds.max.z - bounds.min.z;
+
+        ctx.fillStyle = "#969da0";
+
+        ctx.fillRect(
+            bounds.min.x,
+            bounds.min.z,
+            width,
+            length
+        );
+
+        ctx.strokeStyle = "#60676a";
+        ctx.lineWidth = 0.25;
+
+        ctx.strokeRect(
+            bounds.min.x,
+            bounds.min.z,
+            width,
+            length
+        );
+    }
+
+    console.log("Minimap world generated!");
+}
+
+function updateMinimap(time) {
+
+    if (
+        !gameStarted ||
+        gameOver ||
+        victoryReached ||
+        selectedDifficulty === "burnt"
+    ) {
+
+        minimap.style.display = "none";
+        return;
+    }
+
+    // LIMIT UPDATES TO 20 FPS
+
+    if (time - lastMinimapUpdate < 0.05) {
+        return;
+    }
+
+    lastMinimapUpdate = time;
+
+    if (!minimapWorld) {
+        buildMinimapWorld();
+    }
+
+    minimap.style.display = "block";
+
+    const ctx = minimapContext;
+    const center = minimapSize / 2;
+
+    const playerX = bowl.position.x;
+    const playerZ = bowl.position.z;
+
+    ctx.clearRect(
+        0, 0,
+        minimapSize,
+        minimapSize
+    );
+
+    ctx.save();
+
+    // CIRCULAR CLIPPING
+
+    ctx.beginPath();
+
+    ctx.arc(
+        center,
+        center,
+        center,
+        0,
+        Math.PI * 2
+    );
+
+    ctx.clip();
+
+    // OUTSIDE WORLD COLOR
+
+    ctx.fillStyle = "#25292c";
+
+    ctx.fillRect(
+        0, 0,
+        minimapSize,
+        minimapSize
+    );
+
+    // SCROLL WORLD AROUND PLAYER
+
+    ctx.drawImage(
+        minimapWorld,
+
+        center -
+            (playerX - worldBounds.minX)
+            * minimapScale,
+
+        center -
+            (playerZ - worldBounds.minZ)
+            * minimapScale,
+
+        worldWidth * minimapScale,
+        worldLength * minimapScale
+    );
+
+    // WORLD POSITION TO MINIMAP POSITION
+
+    function mapPosition(position) {
+
+        return {
+            x: center +
+                (position.x - playerX)
+                * minimapScale,
+
+            y: center +
+                (position.z - playerZ)
+                * minimapScale
+        };
+    }
+
+    function drawMarker(position, color, radius) {
+
+        const point = mapPosition(position);
+
+        if (
+            Math.hypot(
+                point.x - center,
+                point.y - center
+            ) > center
+        ) {
+            return;
+        }
+
+        ctx.beginPath();
+
+        ctx.arc(
+            point.x,
+            point.y,
+            radius,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fillStyle = color;
+        ctx.fill();
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    // UNCOLLECTED INGREDIENTS
+
+    for (const ingredient of ingredients) {
+
+        if (ingredient.collected) continue;
+
+        drawMarker(
+            ingredient.root.position,
+            "#ffdb62",
+            4
+        );
+    }
+
+    // CHEF LOCATIONS
+
+    for (const chef of chefs) {
+
+        drawMarker(
+            chef.npc.position,
+            "#ef4444",
+            5
+        );
+    }
+
+    // PLAYER DIRECTION ARROW
+
+    ctx.save();
+
+    ctx.translate(center, center);
+
+    ctx.rotate(
+        Math.PI - bowl.rotation.y
+    );
+
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(7, 8);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(-7, 8);
+    ctx.closePath();
+
+    ctx.fillStyle = "#61baff";
+    ctx.fill();
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.restore();
+
+    // NORTH INDICATOR
+
+    ctx.font = "bold 12px Arial";
+    ctx.textAlign = "center";
+
+    ctx.strokeStyle = "#25292c";
+    ctx.lineWidth = 3;
+
+    ctx.strokeText("N", center, 15);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText("N", center, 15);
+
+    ctx.restore();
+}
+
 // INGREDIENT HUD ICON GENERATION
 
 function generateIngredientIcons() {
@@ -6751,7 +8289,7 @@ function triggerVictory() {
     ) return;
 
     victoryReached = true;
-
+minimap.style.display = "none";
     gameStarted = false;
 
     returnHomeActive = false;
@@ -6963,6 +8501,7 @@ const previousPosition = npc.position.clone();
 
         const direction = new THREE.Vector3()
             .subVectors(target, npc.position);
+            direction.y = 0;
 
         const distance = direction.length();
         const step = civilian.walkSpeed * delta;
@@ -6988,7 +8527,12 @@ const steeredDirection =
 );
         }
 
-        if (npc.position.distanceTo(target) < 0.001) {
+if (
+    Math.hypot(
+        npc.position.x - target.x,
+        npc.position.z - target.z
+    ) < 0.001
+) {
 civilian.state = "wander";
             const neighbors =
                 npcWaypoints[civilian.currentWaypoint].neighbors;
@@ -7034,6 +8578,25 @@ if (gameStarted) {
     for (const chef of chefs) {
 
         updateChef(chef, delta, time);
+    }
+}
+
+// UPDATE NPC GROUND ELEVATION
+
+if (gameStarted) {
+
+    for (const character of [...civilians, ...chefs]) {
+
+        if (character.state === "stunned") {
+            continue;
+        }
+
+        const npc = character.npc;
+
+        npc.position.y = getGroundHeight(
+            npc.position.x,
+            npc.position.z
+        );
     }
 }
 
@@ -7138,7 +8701,8 @@ if (gameStarted) {
             !exhausted && stamina > 0;
 
         if (isMoving && sprintHeld && canSprint) {
-            stamina -= staminaDrain * delta;
+            stamina -=
+    staminaDrainByDifficulty[selectedDifficulty] * delta;
 
             if (stamina <= 0) {
                 stamina = 0;
@@ -7167,6 +8731,7 @@ if (gameStarted) {
 staminaHUD.style.display = gameStarted
     ? "block"
     : "none";
+    updateEnergyPickups(time, delta);
 
 const staminaPercent = (stamina / maxStamina) * 100;
 
@@ -7187,13 +8752,28 @@ if (staminaPercent > 50) {
 
     // GRAVITY AND JUMPING
     if (!bowlStunned) {
+
+    const groundHeight = getGroundHeight(
+        bowl.position.x,
+        bowl.position.z
+    );
+
+    if (isGrounded) {
+
+        bowl.position.y = groundHeight;
+        velocityY = 0;
+
+    } else {
+
         velocityY -= 18 * delta;
         bowl.position.y += velocityY * delta;
 
-    if (bowl.position.y <= 0) {
-        bowl.position.y = 0;
-        velocityY = 0;
-        isGrounded = true;
+        if (bowl.position.y <= groundHeight) {
+
+            bowl.position.y = groundHeight;
+            velocityY = 0;
+            isGrounded = true;
+        }
     }
 
     // WALKING ANIMATION
@@ -7294,6 +8874,7 @@ if (gameStarted) {
     updateBatter(delta);
     updateHomeObjective(time);
 }
+updateMinimap(time);
     renderer.render(scene, camera);
     // CHEF CAPTURE DETECTION
 
@@ -7344,6 +8925,7 @@ function startGame(requestMouseLock = true) {
     if (gameStarted) return;
 
     gameStarted = true;
+    initializeEnergyPickups();
     ingredientHUD.hidden = false;
     updateIngredientHUD();
     playButton.disabled = true;
