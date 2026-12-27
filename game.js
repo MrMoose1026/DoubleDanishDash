@@ -3804,7 +3804,7 @@ const flowerHeadGeometry =
     );
 
 // REUSABLE FLOWER BED GENERATOR
-
+const monumentFlowerBedBorders = [];
 function createMonumentFlowerBed(x, z) {
 
     const bed = new THREE.Group();
@@ -3818,7 +3818,7 @@ function createMonumentFlowerBed(x, z) {
 
     border.position.y = 0.27;
     bed.add(border);
-
+monumentFlowerBedBorders.push(border);
     const soil = new THREE.Mesh(
         new THREE.CylinderGeometry(
             1.6, 1.6, 0.08, 40
@@ -3903,9 +3903,1365 @@ monumentCollider.union(
 );
 
 buildingColliders.push(monumentCollider);
+// REGISTER FLOWER BED COLLISIONS
+
+for (const border of monumentFlowerBedBorders) {
+
+    const collider =
+        new THREE.Box3().setFromObject(border);
+
+    buildingColliders.push(collider);
+}
 
 console.log(
+    "Monument flower bed colliders:",
+    monumentFlowerBedBorders.length
+);
+console.log(
     "Dashland monument constructed"
+);
+
+// =========================
+// STREET FURNITURE
+// =========================
+
+const streetFurniture = [];
+
+const furnitureMaterials = {
+
+    wood: new THREE.MeshStandardMaterial({
+        color: 0xa66e3d,
+        roughness: 0.85
+    }),
+
+    metal: new THREE.MeshStandardMaterial({
+        color: 0x41474a,
+        roughness: 0.55,
+        metalness: 0.35
+    }),
+
+    hydrant: new THREE.MeshStandardMaterial({
+        color: 0xc82d30,
+        roughness: 0.5
+    }),
+
+    lamp: new THREE.MeshStandardMaterial({
+        color: 0xffe6a2,
+        emissive: 0xffe6a2,
+        emissiveIntensity: 0.2
+    }),
+
+    brick: new THREE.MeshStandardMaterial({
+        color: 0xa86b50,
+        roughness: 1
+    }),
+
+    soil: new THREE.MeshStandardMaterial({
+        color: 0x59402c
+    }),
+
+    stem: new THREE.MeshStandardMaterial({
+        color: 0x478143
+    })
+
+};
+
+const furnitureGeometryCache = new Map();
+
+function furnitureBox(
+    parent, width, height, depth,
+    x, y, z, material
+) {
+
+    const key = `box:${width}:${height}:${depth}`;
+
+    if (!furnitureGeometryCache.has(key)) {
+
+        furnitureGeometryCache.set(
+            key,
+            new THREE.BoxGeometry(
+                width, height, depth
+            )
+        );
+
+    }
+
+    const mesh = new THREE.Mesh(
+        furnitureGeometryCache.get(key),
+        material
+    );
+
+    mesh.position.set(x, y, z);
+
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
+    parent.add(mesh);
+
+    return mesh;
+}
+
+function furnitureCylinder(
+    parent, topRadius, bottomRadius,
+    height, x, y, z, material
+) {
+
+    const key =
+        `cylinder:${topRadius}:${bottomRadius}:${height}`;
+
+    if (!furnitureGeometryCache.has(key)) {
+
+        furnitureGeometryCache.set(
+            key,
+            new THREE.CylinderGeometry(
+                topRadius,
+                bottomRadius,
+                height,
+                12
+            )
+        );
+
+    }
+
+    const mesh = new THREE.Mesh(
+        furnitureGeometryCache.get(key),
+        material
+    );
+
+    mesh.position.set(x, y, z);
+
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
+    parent.add(mesh);
+
+    return mesh;
+}
+
+// PROTECT INGREDIENT AND ENERGY SPAWNS
+
+const furnitureProtectedLocations = [
+
+    // PLAYER AND RETURN HOME
+
+    [0, 0], [7, 6],
+
+    // INGREDIENTS
+
+    [7, -18], [-49, 30],
+    [91, -42], [-77, -30],
+    [35, 42], [-17.5, -121.5],
+    [-69, -121.5], [66, -138],
+    [0, -137], [17.5, -121.5],
+    [-66, -181], [-18, -167.5],
+    [18, -194.5], [69, -167.5],
+
+    // ENERGY PICKUPS
+
+    [-35, 6], [49, -30],
+    [-91, 60], [7, 60],
+    [-69, -152.5], [0, -129],
+    [49.5, -139], [77, -121.5],
+    [-77, -194.5], [0, -181],
+    [49.5, -180], [69, -194.5]
+
+];
+
+// =========================
+// FURNITURE ROAD EXCLUSION
+// =========================
+
+const furnitureRoadBounds = [];
+
+scene.updateMatrixWorld(true);
+
+scene.traverse(object => {
+
+    if (
+        object.isMesh &&
+        (
+            object.material === roadMaterial ||
+            object.material === urbanAlleyMaterial
+        )
+    ) {
+
+        furnitureRoadBounds.push(
+            new THREE.Box3().setFromObject(object)
+        );
+
+    }
+
+});
+
+function furnitureOverlapsRoad(
+    x, z, rotation, width, depth
+) {
+
+    const cos = Math.abs(Math.cos(rotation));
+    const sin = Math.abs(Math.sin(rotation));
+
+    const halfX =
+        (width * cos + depth * sin) / 2 + 0.15;
+
+    const halfZ =
+        (width * sin + depth * cos) / 2 + 0.15;
+
+    return furnitureRoadBounds.some(road =>
+
+        x + halfX > road.min.x &&
+        x - halfX < road.max.x &&
+        z + halfZ > road.min.z &&
+        z - halfZ < road.max.z
+
+    );
+}
+
+function canPlaceStreetFurniture(
+    group, x, z, rotation,
+    width, height, depth,
+    quiet = false
+) {
+
+    const radius =
+        Math.hypot(width / 2, depth / 2);
+
+    const clearance = radius + 0.75;
+
+    if (
+        isOutsideWorld(x, z, clearance) ||
+        collidesWithBuilding(x, z, clearance) ||
+        collidesWithStopSign(x, z, clearance)
+    ) {
+
+        if (!quiet) console.warn(
+            "Furniture placement obstructed:",
+            group.name, x, z
+        );
+
+        return false;
+    }
+
+    // KEEP FURNITURE OUT OF TRAFFIC
+
+if (
+    furnitureOverlapsRoad(
+        x, z, rotation, width, depth
+    )
+) {
+
+if (!quiet) console.warn(
+        "Furniture overlaps roadway:",
+        group.name, x, z
+    );
+
+    return false;
+}
+
+    // KEEP PICKUPS ACCESSIBLE
+
+    for (const [px, pz] of furnitureProtectedLocations) {
+
+        if (
+            Math.hypot(x - px, z - pz) <
+            radius + 2.5
+        ) {
+
+            if (!quiet) console.warn(
+                "Furniture too close to pickup:",
+                group.name, x, z
+            );
+
+            return false;
+        }
+    }
+
+    // KEEP PEDESTRIAN ROUTES CLEAR
+
+    for (const waypoint of npcWaypoints) {
+
+        for (const neighbor of waypoint.neighbors) {
+
+            const start = waypoint.position;
+
+            const end =
+                npcWaypoints[neighbor].position;
+
+            const dx = end.x - start.x;
+            const dz = end.z - start.z;
+
+            const lengthSquared =
+                dx * dx + dz * dz;
+
+            if (lengthSquared === 0) continue;
+
+            const t = THREE.MathUtils.clamp(
+
+                (
+                    (x - start.x) * dx +
+                    (z - start.z) * dz
+                ) / lengthSquared,
+
+                0, 1
+
+            );
+
+            const nearestX = start.x + dx * t;
+            const nearestZ = start.z + dz * t;
+
+            if (
+                Math.hypot(
+                    x - nearestX,
+                    z - nearestZ
+                ) < radius + 0.8
+            ) {
+
+                if (!quiet) console.warn(
+                    "Furniture obstructs pedestrian route:",
+                    group.name, x, z
+                );
+
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+function registerStreetFurniture(
+    group, x, z, rotation,
+    width, height, depth
+) {
+
+    if (!canPlaceStreetFurniture(
+        group, x, z, rotation,
+        width, height, depth
+    )) {
+        return false;
+    }
+
+    // POSITION DECORATION
+
+    group.position.set(
+        x,
+        getGroundHeight(x, z),
+        z
+    );
+
+    group.rotation.y = rotation;
+
+    group.updateMatrixWorld(true);
+
+    // CREATE FOOTPRINT COLLIDER
+
+    const collider = new THREE.Box3(
+
+        new THREE.Vector3(
+            -width / 2,
+            0,
+            -depth / 2
+        ),
+
+        new THREE.Vector3(
+            width / 2,
+            height,
+            depth / 2
+        )
+
+    );
+
+    collider.applyMatrix4(group.matrixWorld);
+
+    buildingColliders.push(collider);
+
+    scene.add(group);
+
+    streetFurniture.push(group);
+
+    return true;
+}
+// =========================
+// AUTOMATIC FURNITURE PLACEMENT
+// =========================
+
+function findFurniturePlacement(
+    name, x, z, rotation,
+    width, height, depth,
+    searchRadius = 15
+) {
+
+    const candidates = [];
+    const step = 0.5;
+
+    for (
+        let dx = -searchRadius;
+        dx <= searchRadius;
+        dx += step
+    ) {
+
+        for (
+            let dz = -searchRadius;
+            dz <= searchRadius;
+            dz += step
+        ) {
+
+            const distance = Math.hypot(dx, dz);
+
+            if (distance > searchRadius) continue;
+
+            candidates.push({
+                x: x + dx,
+                z: z + dz,
+                distance
+            });
+
+        }
+    }
+
+    // CHECK NEAREST LOCATIONS FIRST
+
+    candidates.sort(
+        (a, b) => a.distance - b.distance
+    );
+
+    for (const candidate of candidates) {
+
+        if (!canPlaceStreetFurniture(
+            { name },
+            candidate.x,
+            candidate.z,
+            rotation,
+            width,
+            height,
+            depth,
+            true
+        )) continue;
+
+        console.log(
+            name + " placement approved:",
+            candidate.x,
+            candidate.z
+        );
+
+        return candidate;
+    }
+
+    console.warn(
+        "No suitable placement found:",
+        name, x, z
+    );
+
+    return null;
+}
+
+// =========================
+// BENCHES
+// =========================
+
+function createBench(x, z, rotation = 0) {
+
+    const bench = new THREE.Group();
+
+    bench.name = "Bench";
+
+    const wood = furnitureMaterials.wood;
+    const metal = furnitureMaterials.metal;
+
+    // METAL LEGS AND BACK SUPPORTS
+
+    for (const side of [-1, 1]) {
+
+        for (const front of [-1, 1]) {
+
+            furnitureBox(
+                bench,
+                0.09, 0.48, 0.09,
+                side * 0.85,
+                0.24,
+                front * 0.25,
+                metal
+            );
+
+        }
+
+        furnitureBox(
+            bench,
+            0.08, 0.65, 0.08,
+            side * 0.85,
+            0.75,
+            -0.30,
+            metal
+        );
+
+    }
+
+    // WOODEN SEAT SLATS
+
+    for (let i = 0; i < 4; i++) {
+
+        furnitureBox(
+            bench,
+            2.1, 0.08, 0.15,
+            0, 0.5,
+            -0.24 + i * 0.16,
+            wood
+        );
+
+    }
+
+    // WOODEN BACKREST SLATS
+
+    for (let i = 0; i < 3; i++) {
+
+        furnitureBox(
+            bench,
+            2.1, 0.15, 0.08,
+            0,
+            0.67 + i * 0.17,
+            -0.30,
+            wood
+        );
+
+    }
+
+    return registerStreetFurniture(
+        bench, x, z, rotation,
+        2.1, 1.1, 0.75
+    );
+}
+
+// =========================
+// FIRE HYDRANTS
+// =========================
+
+function createFireHydrant(x, z, rotation = 0) {
+
+    const hydrant = new THREE.Group();
+
+    hydrant.name = "Fire hydrant";
+
+    const red = furnitureMaterials.hydrant;
+
+    // BASE
+
+    furnitureCylinder(
+        hydrant,
+        0.25, 0.29, 0.10,
+        0, 0.05, 0,
+        red
+    );
+
+    // MAIN BODY
+
+    furnitureCylinder(
+        hydrant,
+        0.18, 0.21, 0.65,
+        0, 0.42, 0,
+        red
+    );
+
+    // TOP RIM
+
+    furnitureCylinder(
+        hydrant,
+        0.25, 0.25, 0.08,
+        0, 0.75, 0,
+        red
+    );
+
+    // DOMED CAP
+
+    furnitureCylinder(
+        hydrant,
+        0.10, 0.23, 0.16,
+        0, 0.87, 0,
+        red
+    );
+
+    // SIDE OUTLETS
+
+    for (const side of [-1, 1]) {
+
+        const outlet = furnitureCylinder(
+            hydrant,
+            0.12, 0.12, 0.20,
+            side * 0.24, 0.48, 0,
+            red
+        );
+
+        outlet.rotation.z = Math.PI / 2;
+
+        const cap = furnitureCylinder(
+            hydrant,
+            0.15, 0.15, 0.07,
+            side * 0.35, 0.48, 0,
+            red
+        );
+
+        cap.rotation.z = Math.PI / 2;
+
+    }
+
+    // FRONT OUTLET
+
+    const front = furnitureCylinder(
+        hydrant,
+        0.14, 0.14, 0.20,
+        0, 0.48, 0.22,
+        red
+    );
+
+    front.rotation.x = Math.PI / 2;
+
+    return registerStreetFurniture(
+        hydrant, x, z, rotation,
+        0.80, 0.95, 0.70
+    );
+}
+
+// =========================
+// STREETLIGHTS
+// =========================
+
+function createStreetlight(x, z, rotation = 0) {
+
+    const light = new THREE.Group();
+
+    light.name = "Streetlight";
+
+    const metal = furnitureMaterials.metal;
+
+    // FOUNDATION
+
+    furnitureCylinder(
+        light,
+        0.22, 0.27, 0.18,
+        0, 0.09, 0,
+        metal
+    );
+
+    // LOWER POLE
+
+    furnitureCylinder(
+        light,
+        0.10, 0.15, 0.70,
+        0, 0.45, 0,
+        metal
+    );
+
+    // MAIN POLE
+
+    furnitureCylinder(
+        light,
+        0.065, 0.10, 4.4,
+        0, 2.9, 0,
+        metal
+    );
+
+    // CURVED LAMP ARM
+
+    const curve = new THREE.QuadraticBezierCurve3(
+
+        new THREE.Vector3(0, 5.0, 0),
+
+        new THREE.Vector3(0, 5.8, 0),
+
+        new THREE.Vector3(1.25, 5.8, 0)
+
+    );
+
+    const arm = new THREE.Mesh(
+
+        new THREE.TubeGeometry(
+            curve, 12, 0.065, 8, false
+        ),
+
+        metal
+
+    );
+
+    arm.castShadow = true;
+
+    light.add(arm);
+
+    // LAMP HOUSING
+
+    furnitureBox(
+        light,
+        0.65, 0.15, 0.35,
+        1.25, 5.75, 0,
+        metal
+    );
+
+    // LAMP SURFACE
+
+    furnitureBox(
+        light,
+        0.52, 0.04, 0.27,
+        1.25, 5.66, 0,
+        furnitureMaterials.lamp
+    );
+
+    // COLLISION ONLY AROUND THE POLE
+
+    return registerStreetFurniture(
+        light, x, z, rotation,
+        0.54, 5.1, 0.54
+    );
+}
+
+// =========================
+// FLOWER PLANTERS
+// =========================
+
+const planterFlowerMaterials = [
+
+    0xe66483,
+    0xf6cb4d,
+    0xf4eee3,
+    0xa48adc
+
+].map(color =>
+
+    new THREE.MeshStandardMaterial({
+        color: color,
+        roughness: 0.8
+    })
+
+);
+
+const planterFlowerGeometry =
+    new THREE.SphereGeometry(0.11, 8, 6);
+
+function createFlowerPlanter(x, z, rotation = 0) {
+
+    const planter = new THREE.Group();
+
+    planter.name = "Flower planter";
+
+    // BRICK PLANTER BODY
+
+    furnitureBox(
+        planter,
+        2.4, 0.40, 0.95,
+        0, 0.20, 0,
+        furnitureMaterials.brick
+    );
+
+    // SOIL
+
+    furnitureBox(
+        planter,
+        2.16, 0.04, 0.71,
+        0, 0.40, 0,
+        furnitureMaterials.soil
+    );
+
+    // FLOWERS
+
+    for (let row = 0; row < 2; row++) {
+
+        for (let column = 0; column < 7; column++) {
+
+            const flowerX = -0.9 + column * 0.30;
+            const flowerZ = -0.18 + row * 0.36;
+
+            const height =
+                0.22 + Math.random() * 0.12;
+
+            furnitureCylinder(
+                planter,
+                0.018, 0.018, height,
+                flowerX,
+                0.42 + height / 2,
+                flowerZ,
+                furnitureMaterials.stem
+            );
+
+            const flower = new THREE.Mesh(
+
+                planterFlowerGeometry,
+
+                planterFlowerMaterials[
+                    (row + column) %
+                    planterFlowerMaterials.length
+                ]
+
+            );
+
+            flower.position.set(
+                flowerX,
+                0.42 + height,
+                flowerZ
+            );
+
+            planter.add(flower);
+
+        }
+    }
+
+    return registerStreetFurniture(
+        planter, x, z, rotation,
+        2.4, 0.42, 0.95
+    );
+}
+
+function createFlowerPlanterNearby(
+    x, z, rotation = 0
+) {
+
+    const location = findFurniturePlacement(
+        "Flower planter",
+        x, z, rotation,
+        2.4, 0.42, 0.95,
+        15
+    );
+
+    if (!location) return false;
+
+    return createFlowerPlanter(
+        location.x,
+        location.z,
+        rotation
+    );
+}
+
+// =========================
+// LANDSCAPING
+// =========================
+
+const landscapingMaterials = {
+
+    bark: new THREE.MeshStandardMaterial({
+        color: 0x805634,
+        roughness: 1
+    }),
+
+    leaves: [
+        0x477e37,
+        0x538e3e,
+        0x69a449,
+        0x599440
+    ].map(color =>
+        new THREE.MeshStandardMaterial({
+            color,
+            roughness: 1,
+            flatShading: true
+        })
+    ),
+
+    evergreen: [
+        0x30623c,
+        0x3c7945,
+        0x4c8b4c
+    ].map(color =>
+        new THREE.MeshStandardMaterial({
+            color,
+            roughness: 1,
+            flatShading: true
+        })
+    )
+
+};
+
+const foliageGeometry =
+    new THREE.IcosahedronGeometry(1, 1);
+
+const evergreenGeometry =
+    new THREE.ConeGeometry(1, 1, 8);
+
+const landscaping = [];
+
+function addFoliage(
+    parent, geometry, material,
+    x, y, z, sx, sy, sz
+) {
+
+    const mesh = new THREE.Mesh(
+        geometry,
+        material
+    );
+
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
+    parent.add(mesh);
+
+    return mesh;
+}
+
+function createDeciduousTree(
+    x, z, size = 1
+) {
+
+    const tree = new THREE.Group();
+
+    tree.name = "Deciduous tree";
+
+    // TRUNK
+
+    furnitureCylinder(
+        tree,
+        0.17 * size,
+        0.32 * size,
+        3.5 * size,
+        0, 1.75 * size, 0,
+        landscapingMaterials.bark
+    );
+
+    // LEAF CLUSTERS
+
+    const clusters = [
+        [0, 4.7, 0, 1.65],
+        [-1.0, 3.9, 0, 1.3],
+        [1.0, 4.0, 0, 1.3],
+        [0, 3.9, -0.9, 1.2],
+        [0, 4.0, 0.9, 1.2]
+    ];
+
+    clusters.forEach(
+        ([cx, cy, cz, radius], i) => {
+
+            addFoliage(
+                tree,
+                foliageGeometry,
+                landscapingMaterials.leaves[
+                    i % 4
+                ],
+                cx * size,
+                cy * size,
+                cz * size,
+                radius * size,
+                radius * size,
+                radius * size
+            );
+
+        }
+    );
+
+    // SOLID TRUNK, WALKABLE CANOPY
+
+    const placed = registerStreetFurniture(
+        tree, x, z, 0,
+        0.64 * size,
+        3.5 * size,
+        0.64 * size
+    );
+
+    if (placed) landscaping.push(tree);
+
+    return placed;
+}
+
+function createEvergreenTree(
+    x, z, size = 1
+) {
+
+    const tree = new THREE.Group();
+
+    tree.name = "Evergreen tree";
+
+    // TRUNK
+
+    furnitureCylinder(
+        tree,
+        0.18 * size,
+        0.28 * size,
+        2.2 * size,
+        0, 1.1 * size, 0,
+        landscapingMaterials.bark
+    );
+
+    // THREE LAYERS OF FOLIAGE
+
+    const layers = [
+        [2.8, 1.8, 2.8],
+        [4.0, 1.4, 2.6],
+        [5.1, 1.0, 2.4]
+    ];
+
+    layers.forEach(
+        ([height, radius, length], i) => {
+
+            addFoliage(
+                tree,
+                evergreenGeometry,
+                landscapingMaterials.evergreen[i],
+                0,
+                height * size,
+                0,
+                radius * size,
+                length * size,
+                radius * size
+            );
+
+        }
+    );
+
+    const placed = registerStreetFurniture(
+        tree, x, z, 0,
+        0.56 * size,
+        2.2 * size,
+        0.56 * size
+    );
+
+    if (placed) landscaping.push(tree);
+
+    return placed;
+}
+
+function createBush(
+    x, z, size = 1
+) {
+
+    const bush = new THREE.Group();
+
+    bush.name = "Ornamental bush";
+
+    for (let i = 0; i < 3; i++) {
+
+        addFoliage(
+            bush,
+            foliageGeometry,
+            landscapingMaterials.leaves[i],
+            (i - 1) * 0.48 * size,
+            (i === 1 ? 0.65 : 0.45) * size,
+            0,
+            0.65 * size,
+            0.60 * size,
+            0.65 * size
+        );
+
+    }
+
+    const placed = registerStreetFurniture(
+        bush, x, z, 0,
+        2.26 * size,
+        1.25 * size,
+        1.30 * size
+    );
+
+    if (placed) landscaping.push(bush);
+
+    return placed;
+}
+
+// =========================
+// INITIAL FURNITURE PLACEMENT
+// =========================
+
+// MONUMENT AREA
+
+createBench(-5.5, -230, 0);
+createBench(5.5, -230, 0);
+createBench(-5.5, -213.5, Math.PI / 2);
+createBench(5.5, -213.5, -Math.PI / 2);
+
+// RESIDENTIAL HYDRANTS
+
+createFireHydrant(-75, -48);
+createFireHydrant(9, -48);
+createFireHydrant(-33, 24);
+createFireHydrant(51, 24);
+createFireHydrant(93, -12);
+
+// RESIDENTIAL STREETLIGHTS
+
+createStreetlight(-75, -60, Math.PI);
+createStreetlight(-33, -60, Math.PI);
+createStreetlight(9, -60, Math.PI);
+createStreetlight(51, -60, Math.PI);
+createStreetlight(93, -60, Math.PI);
+
+// COMMERCIAL PLANTERS
+
+createFlowerPlanterNearby(-17.5, -171);
+createFlowerPlanterNearby(17.5, -171);
+
+// DOWNTOWN STREETLIGHTS
+createStreetlight(7, -212, -Math.PI / 2);
+createStreetlight(-7, -212, -Math.PI / 2);
+createStreetlight(50, -175, Math.PI);
+
+// REPORT SUCCESSFUL PLACEMENTS
+
+console.log(
+    "Street furniture placed:",
+    streetFurniture.length
+);
+
+// =========================
+// RESIDENTIAL LANDSCAPING
+// =========================
+
+const backyardCenters = [
+    -63, -21, 21, 63
+];
+
+for (
+    let column = 0;
+    column < backyardCenters.length;
+    column++
+) {
+
+    const x = backyardCenters[column];
+
+    for (let row = 0; row < 6; row++) {
+
+        const z = -50 + row * 20;
+
+        const size =
+            0.85 + ((column + row) % 3) * 0.1;
+
+        if ((column + row) % 3 === 0) {
+
+            createEvergreenTree(x, z, size);
+
+        } else {
+
+            createDeciduousTree(x, z, size);
+
+        }
+
+    }
+}
+
+// DOWNTOWN COURTYARD
+
+const courtyardTreeSize = 1.1;
+
+const courtyardTreeLocation = findFurniturePlacement(
+    "Courtyard tree",
+    0, -181, 0,
+    0.64 * courtyardTreeSize,
+    3.5 * courtyardTreeSize,
+    0.64 * courtyardTreeSize,
+    6
+);
+
+if (courtyardTreeLocation) {
+
+    createDeciduousTree(
+        courtyardTreeLocation.x,
+        courtyardTreeLocation.z,
+        courtyardTreeSize
+    );
+
+}
+
+createBush(-3.5, -188, 0.85);
+createBush(3.5, -188, 0.85);
+
+// =========================
+// NORTHERN PUBLIC GARDENS
+// =========================
+
+const parkFurnitureStart = streetFurniture.length;
+
+for (const side of [-1, 1]) {
+
+    const x = side * 45.25;
+
+    // CENTRAL GARDEN PATH
+
+    createSidewalk(x, -224.5, 2, 27);
+
+    // TREES
+
+    createDeciduousTree(
+        x - 3, -219, 0.9
+    );
+
+    createEvergreenTree(
+        x + 3, -233, 0.85
+    );
+
+    // BENCHES FACING THE PATH
+
+    createBench(
+        x - 3, -226, Math.PI / 2
+    );
+
+    createBench(
+        x + 3, -222, -Math.PI / 2
+    );
+
+    // FLOWER PLANTERS
+
+    createFlowerPlanter(
+        x - 3, -214
+    );
+
+    createFlowerPlanter(
+        x + 3, -214
+    );
+
+    // REAR SHRUBBERY
+
+    createBush(x - 3, -238, 0.8);
+    createBush(x + 3, -238, 0.8);
+
+}
+
+// =========================
+// DASHLAND CENTRAL PARK
+// =========================
+
+const centralParkSections = [
+    { x: -69, width: 30 },
+    { x: 0, width: 60 },
+    { x: 69, width: 30 }
+];
+
+for (const park of centralParkSections) {
+
+    // NORTH-SOUTH WALKING PATH
+
+    createSidewalk(
+        park.x, -91, 2.4, 24
+    );
+
+    // EAST-WEST WALKING PATH
+
+    // Split at the central path to
+    // avoid overlapping pavement.
+
+    const branchLength =
+        (park.width - 2.4) / 2;
+
+    for (const side of [-1, 1]) {
+
+        createSidewalk(
+
+            park.x + side * (
+                1.2 + branchLength / 2
+            ),
+
+            -91,
+            branchLength,
+            2.4
+
+        );
+
+    }
+}
+
+// =========================
+// CENTRAL PARK FURNITURE
+// =========================
+
+for (const park of centralParkSections) {
+
+    const x = park.x;
+
+    for (const side of [-1, 1]) {
+
+        // BENCHES ALONG THE PATHS
+
+        createBench(
+            x + side * 7,
+            -87.5,
+            Math.PI
+        );
+
+        createBench(
+            x + side * 7,
+            -94.5,
+            0
+        );
+
+        // FLOWERS NEAR ENTRANCES
+
+        createFlowerPlanter(
+            x + side * 4,
+            -82
+        );
+
+        createFlowerPlanter(
+            x + side * 4,
+            -100
+        );
+
+        // SHADE TREES
+
+        createDeciduousTree(
+            x + side * 12,
+            -84,
+            1.05
+        );
+
+        createEvergreenTree(
+            x + side * 12,
+            -98,
+            0.9
+        );
+
+        // ORNAMENTAL BUSHES
+
+        createBush(
+            x + side * 9,
+            -99,
+            0.85
+        );
+
+    }
+
+    // WALKWAY LIGHTS
+
+    createStreetlight(
+        x - 3,
+        -86,
+        0
+    );
+
+    createStreetlight(
+        x + 3,
+        -96,
+        Math.PI
+    );
+
+}
+
+// EXTRA CENTRAL PARK LANDSCAPING
+
+for (const side of [-1, 1]) {
+
+    createDeciduousTree(
+        side * 23, -83, 1.15
+    );
+
+    createEvergreenTree(
+        side * 24, -99, 1.05
+    );
+
+    createBush(
+        side * 20, -87, 1
+    );
+
+    createBush(
+        side * 20, -95, 1
+    );
+
+    createBench(
+        side * 23, -94.5, 0
+    );
+
+}
+
+// PUBLIC PARK CONSTRUCTION REPORT
+
+console.log(
+    "Public park decorations placed:",
+    streetFurniture.length - parkFurnitureStart
+);
+
+// LANDSCAPING REPORT
+
+console.log(
+    "Landscaping objects placed:",
+    landscaping.length
 );
 
 // MOVEMENT
@@ -4251,7 +5607,18 @@ function isChefPathClear(start, end) {
 
         expandedBox.min.z -= 0.75;
         expandedBox.max.z += 0.75;
+        // TREAT LOW OBSTACLES AS SOLID
+// FOR GROUND-BASED NAVIGATION
 
+expandedBox.min.y = Math.min(
+    expandedBox.min.y,
+    0
+);
+
+expandedBox.max.y = Math.max(
+    expandedBox.max.y,
+    2
+);
         if (expandedBox.containsPoint(origin)) {
             return false;
         }
