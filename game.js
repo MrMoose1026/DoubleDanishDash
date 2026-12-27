@@ -5949,6 +5949,9 @@ chef.state = "wander";
 // GAME OVER SYSTEM
 
 let gameOver = false;
+let captureImmunity = 0;
+
+const retrySnapshotKey = "dddRetrySnapshot";
 
 const gameOverScreen = document.createElement("div");
 
@@ -5997,6 +6000,8 @@ document.body.appendChild(gameOverScreen);
 document.getElementById("retryButton")
     .addEventListener("click", () => {
 
+        saveRetryProgress();
+
         sessionStorage.setItem(
             "retryDifficulty",
             selectedDifficulty
@@ -6009,6 +6014,7 @@ document.getElementById("returnMenuButton")
     .addEventListener("click", () => {
 
         sessionStorage.removeItem("retryDifficulty");
+        sessionStorage.removeItem(retrySnapshotKey);
 
         sessionStorage.setItem(
             "returnToMenu",
@@ -6020,7 +6026,7 @@ document.getElementById("returnMenuButton")
 
 function triggerGameOver(captureType) {
 
-    if (gameOver) return;
+    if (gameOver || captureImmunity > 0) return;
 
     gameOver = true;
     gameStarted = false;
@@ -6075,6 +6081,7 @@ const totalIngredients = Object.values(
 ).reduce((total, amount) => total + amount, 0);
 
 let collectedCount = 0;
+let lastIngredientCheckpoint = null;
 
 const ingredientPickupRadius = 1.35;
 
@@ -7034,6 +7041,7 @@ if (
     }
 
     collectedCount = 0;
+    lastIngredientCheckpoint = null;
 
     // EMPTY BATTER IMMEDIATELY
 
@@ -7092,7 +7100,15 @@ function checkIngredientCollection() {
             collectedIngredients[ingredient.type]++;
 
             collectedCount++;
-            updateIngredientHUD();
+
+// RECORD LAST INGREDIENT CHECKPOINT
+
+lastIngredientCheckpoint = {
+    x: ingredient.root.position.x,
+    z: ingredient.root.position.z
+};
+
+updateIngredientHUD();
 
             // TEMPORARY DEBUG OUTPUT
             console.log(
@@ -8316,6 +8332,16 @@ function animate() {
     if (gameOver || victoryReached) return;
     const delta = Math.min(clock.getDelta(), 0.05);
     const time = clock.elapsedTime;
+    // RESPAWN CAPTURE IMMUNITY
+
+if (gameStarted && captureImmunity > 0) {
+
+    captureImmunity = Math.max(
+        0,
+        captureImmunity - delta
+    );
+
+}
     if (gameStarted) {
     updateIngredients(time);
 }
@@ -8951,6 +8977,254 @@ playButton.addEventListener('click', () => {
     startGame();
 });
 
+// =========================
+// RETRY PROGRESS SYSTEM
+// =========================
+
+function saveRetryProgress() {
+
+    sessionStorage.removeItem(retrySnapshotKey);
+
+    // BURNT REQUIRES A COMPLETE RESTART
+
+    if (selectedDifficulty === "burnt") return;
+
+    const snapshot = {
+
+        difficulty: selectedDifficulty,
+
+        checkpoint: lastIngredientCheckpoint,
+
+        ingredients: ingredients.map(ingredient => ({
+
+            type: ingredient.type,
+
+            collected: ingredient.collected,
+
+            x: ingredient.root.position.x,
+
+            z: ingredient.root.position.z
+
+        }))
+
+    };
+
+    sessionStorage.setItem(
+        retrySnapshotKey,
+        JSON.stringify(snapshot)
+    );
+
+    console.log(
+        "Retry progress saved:",
+        collectedCount + "/" + totalIngredients
+    );
+}
+
+
+function restoreRetryProgress() {
+
+    const savedProgress =
+        sessionStorage.getItem(retrySnapshotKey);
+
+    // SNAPSHOT CAN ONLY BE USED ONCE
+
+    sessionStorage.removeItem(retrySnapshotKey);
+
+    if (
+        !savedProgress ||
+        selectedDifficulty === "burnt"
+    ) return;
+
+    let snapshot;
+
+    try {
+
+        snapshot = JSON.parse(savedProgress);
+
+    } catch {
+
+        console.warn("Invalid retry snapshot.");
+        return;
+
+    }
+
+    // VALIDATE SAVED PROGRESS
+
+    if (
+        !snapshot ||
+        snapshot.difficulty !== selectedDifficulty ||
+        !Array.isArray(snapshot.ingredients) ||
+        snapshot.ingredients.length !== ingredients.length
+    ) return;
+
+    const validSnapshot = snapshot.ingredients.every(
+        (saved, index) =>
+            saved &&
+            saved.type === ingredients[index].type &&
+            typeof saved.collected === "boolean" &&
+            Number.isFinite(saved.x) &&
+            Number.isFinite(saved.z)
+    );
+
+    if (!validSnapshot) return;
+
+    // RESET INVENTORY COUNTERS
+
+    collectedCount = 0;
+
+    for (const type of Object.keys(collectedIngredients)) {
+
+        collectedIngredients[type] = 0;
+
+    }
+
+    // RESTORE INDIVIDUAL INGREDIENTS
+
+    ingredients.forEach((ingredient, index) => {
+
+        const saved = snapshot.ingredients[index];
+
+        ingredient.collected = saved.collected;
+
+        ingredient.root.position.set(
+            saved.x,
+            0,
+            saved.z
+        );
+
+        ingredient.root.visible = !saved.collected;
+
+        if (saved.collected) {
+
+            collectedIngredients[ingredient.type]++;
+            collectedCount++;
+
+        }
+
+    });
+
+    // RESTORE CHECKPOINT
+
+    lastIngredientCheckpoint = null;
+
+    if (
+        collectedCount > 0 &&
+        snapshot.checkpoint &&
+        Number.isFinite(snapshot.checkpoint.x) &&
+        Number.isFinite(snapshot.checkpoint.z)
+    ) {
+
+        lastIngredientCheckpoint = snapshot.checkpoint;
+
+    }
+
+    // RESTORE INVENTORY HUD AND BATTER
+
+    updateIngredientHUD();
+
+    batterFill = collectedCount / totalIngredients;
+
+    updateBatter(0);
+
+    console.log(
+        "Retry progress restored:",
+        collectedCount + "/" + totalIngredients
+    );
+
+}
+
+// =========================
+// CHECKPOINT RESPAWNING
+// =========================
+
+function respawnAtCheckpoint() {
+
+    if (
+        selectedDifficulty !== "undercooked" ||
+        !lastIngredientCheckpoint
+    ) return;
+
+    const checkpoint = lastIngredientCheckpoint;
+
+    function isSafeRespawn(x, z) {
+
+        const radius = 0.75;
+
+        return (
+
+            !isOutsideWorld(x, z, radius) &&
+
+            !collidesWithBuilding(x, z, radius) &&
+
+            !collidesWithStopSign(x, z, radius) &&
+
+            !collidesWithVehicle(x, 0, z, radius) &&
+
+            ![...civilians, ...chefs].some(character =>
+
+                collidesWithCharacter(
+                    x,
+                    z,
+                    radius,
+                    character.npc,
+                    0.55
+                )
+
+            )
+
+        );
+
+    }
+
+    // CHECK ORIGINAL CHECKPOINT FIRST,
+    // THEN SEARCH THE SURROUNDING AREA
+
+    for (const distance of [0, 1.5, 3, 4.5, 6]) {
+
+        for (let i = 0; i < 16; i++) {
+
+            const angle = i * Math.PI / 8;
+
+            const x =
+                checkpoint.x + Math.cos(angle) * distance;
+
+            const z =
+                checkpoint.z + Math.sin(angle) * distance;
+
+            if (!isSafeRespawn(x, z)) continue;
+
+            const previousPosition = bowl.position.clone();
+
+            bowl.position.set(
+                x,
+                getGroundHeight(x, z),
+                z
+            );
+
+            camera.position.add(
+                bowl.position.clone().sub(previousPosition)
+            );
+
+            console.log(
+                "Respawned at checkpoint:",
+                x,
+                z
+            );
+
+            return;
+
+        }
+
+    }
+
+    // FALL BACK TO ORIGINAL START LOCATION
+
+    console.warn(
+        "Checkpoint obstructed. Using original spawn."
+    );
+
+}
+
 // RESTORE GAME STATE AFTER RELOAD
 
 const retryDifficulty =
@@ -9003,9 +9277,30 @@ if (retryDifficulty || returnToMenu) {
             );
         });
 
-        // IMMEDIATELY RESTART GAMEPLAY
+        // RESTORE DIFFICULTY-SPECIFIC PROGRESS
 
-        startGame(false);
+if (selectedDifficulty !== "burnt") {
+
+    restoreRetryProgress();
+
+    if (selectedDifficulty === "undercooked") {
+
+        respawnAtCheckpoint();
+
+    }
+
+    captureImmunity = 3;
+
+}
+
+// RESTORE STAMINA
+
+stamina = maxStamina;
+exhausted = false;
+
+// IMMEDIATELY RESTART GAMEPLAY
+
+startGame(false);
 
         } else {
 
