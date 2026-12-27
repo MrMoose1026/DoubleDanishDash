@@ -2246,7 +2246,7 @@ function createPrivacyFence(x, z, length, rotation) {
 // =========================
 
 const perimeterTransitionZ =
-    -roadLength / 2;
+    -roadLength / 2 - roadWidth / 2;
 
 const perimeterWestX =
     worldBounds.minX + 0.5;
@@ -5385,6 +5385,228 @@ menuFooter.style.opacity = '0';
 const splatSound = new Audio('./Sounds/mud-splat.wav');
 splatSound.preload = 'auto';
 splatSound.volume = 0.8;
+// =========================
+// GAME AUDIO SYSTEM
+// =========================
+
+const menuMusic = new Audio(
+    './Sounds/Music/mainmenu.mp3'
+);
+
+const neighborhoodAudio = new Audio(
+    './Sounds/Ambient/neighborhood.mp3'
+);
+
+const birdsAudio = new Audio(
+    './Sounds/Ambient/birds.mp3'
+);
+
+for (const [audio, volume] of [
+    [menuMusic, 0.35],
+    [neighborhoodAudio, 0.18],
+    [birdsAudio, 0.12]
+]) {
+    audio.loop = true;
+    audio.volume = volume;
+    audio.preload = 'auto';
+}
+
+const stepSounds = Object.fromEntries(
+    ['grass', 'asphalt', 'concrete'].map(surface => [
+        surface,
+        [1, 2, 3].map(n => {
+
+            const folder =
+                surface.charAt(0).toUpperCase() +
+                surface.slice(1);
+
+            const audio = new Audio(
+                `./Sounds/Steps/${folder}/${folder}_${n}.mp3`
+            );
+
+            audio.preload = 'auto';
+
+            return audio;
+        })
+    ])
+);
+
+function playGameAudio(audio) {
+    audio.play().catch(error => {
+        console.warn(
+            'Audio playback:',
+            audio.src,
+            error.message
+        );
+    });
+}
+
+function syncGameAudio() {
+
+    if (gameOver || victoryReached) return;
+
+    if (gameStarted) {
+
+        menuMusic.pause();
+
+        playGameAudio(neighborhoodAudio);
+        playGameAudio(birdsAudio);
+
+    } else if (introStarted) {
+
+        playGameAudio(menuMusic);
+
+    }
+}
+
+function stopGameplayAudio() {
+
+    neighborhoodAudio.pause();
+    birdsAudio.pause();
+
+    for (const sounds of Object.values(stepSounds)) {
+        for (const sound of sounds) {
+            sound.pause();
+        }
+    }
+}
+
+// Recover audio if autoplay is blocked
+// following a page reload.
+
+window.addEventListener('pointerdown', () => {
+
+    if (introStarted && !gameOver && !victoryReached) {
+        syncGameAudio();
+    }
+
+});
+
+window.addEventListener('keydown', () => {
+
+    if (gameStarted && neighborhoodAudio.paused) {
+        syncGameAudio();
+    }
+
+});
+// =========================
+// FOOTSTEP SURFACE DETECTION
+// =========================
+
+const stepRay = new THREE.Raycaster();
+
+const stepDown = new THREE.Vector3(
+    0, -1, 0
+);
+
+const stepOrigin = new THREE.Vector3();
+
+const stepSurfaces = [];
+
+scene.updateMatrixWorld(true);
+
+scene.traverse(object => {
+
+    if (!object.isMesh) return;
+
+    let surface;
+
+    if (object === ground) {
+
+        surface = 'grass';
+
+    } else if (
+        object.material === roadMaterial ||
+        object.material === urbanAlleyMaterial
+    ) {
+
+        surface = 'asphalt';
+
+    } else if (
+        object.material === sidewalkMaterial ||
+        object === monumentPlaza
+    ) {
+
+        surface = 'concrete';
+
+    }
+
+    if (surface) {
+
+        object.userData.stepSurface = surface;
+
+        stepSurfaces.push(object);
+
+    }
+
+});
+
+console.log(
+    "Footstep surfaces registered:",
+    stepSurfaces.length
+);
+// =========================
+// FOOTSTEP PLAYBACK
+// =========================
+
+let previousStepPhase = 0;
+
+function updatePlayerFootsteps(active) {
+
+    const phase = Math.floor(
+        walkTime / Math.PI
+    );
+
+    if (active && phase !== previousStepPhase) {
+
+        const leg = phase % 2
+            ? leftLeg
+            : rightLeg;
+
+        const foot = leg.children[1];
+
+        foot.getWorldPosition(stepOrigin);
+
+        stepOrigin.y += 0.5;
+
+        stepRay.set(stepOrigin, stepDown);
+
+        stepRay.far = 1.5;
+
+        const hits = stepRay.intersectObjects(
+            stepSurfaces,
+            false
+        );
+
+        if (hits.length > 0) {
+
+            const surface =
+                hits[0].object.userData.stepSurface;
+
+            const sounds = stepSounds[surface];
+
+            const sound = sounds[
+                Math.floor(
+                    Math.random() * sounds.length
+                )
+            ];
+
+            sound.currentTime = 0;
+
+            sound.volume = 0.45;
+
+            sound.playbackRate =
+                0.95 + Math.random() * 0.1;
+
+            playGameAudio(sound);
+
+        }
+
+    }
+
+    previousStepPhase = phase;
+
+}
 
 let audioUnlocked = false;
 
@@ -5440,7 +5662,66 @@ async function playTitleAnimation() {
 const difficultyButtons = document.querySelectorAll('.difficulty-button');
 
 let selectedDifficulty = 'baked';
+// =========================
+// DIFFICULTY COMPLETION
+// =========================
 
+const completedDifficulties = new Set();
+
+try {
+
+    const savedDifficulties = JSON.parse(
+        localStorage.getItem(
+            'dddCompletedDifficulties'
+        ) || '[]'
+    );
+
+    for (const difficulty of savedDifficulties) {
+
+        completedDifficulties.add(difficulty);
+
+    }
+
+} catch (error) {
+
+    console.warn(
+        'Could not read completion stars',
+        error
+    );
+
+}
+
+function updateCompletionStars() {
+
+    difficultyButtons.forEach(button => {
+
+        if (
+            !completedDifficulties.has(
+                button.dataset.difficulty
+            ) ||
+            button.querySelector('.completion-star')
+        ) return;
+
+        const star = document.createElement('span');
+
+        star.className = 'completion-star';
+
+        star.textContent = ' ★';
+
+        star.style.color = '#ffd34d';
+
+        star.setAttribute(
+            'aria-label',
+            'Completed'
+        );
+
+        button.appendChild(star);
+
+    });
+
+}
+
+updateCompletionStars();
 difficultyButtons.forEach((button) => {
     button.addEventListener('click', () => {
         // Remember the selected difficulty.
@@ -5481,6 +5762,7 @@ beginButton.addEventListener('click', async () => {
 
     // Now let the title make its grand entrance!
     await playTitleAnimation();
+    syncGameAudio();
 });
 
 
@@ -7397,6 +7679,7 @@ function triggerGameOver(captureType) {
 
     gameOver = true;
     gameStarted = false;
+    stopGameplayAudio();
 
     document.exitPointerLock();
 
@@ -9683,10 +9966,110 @@ minimap.style.display = "none";
 
     gameAnnouncement.hidden = true;
 
-    returnHomeMessage.textContent =
-        "VICTORY!";
+    // STOP GAMEPLAY AUDIO
 
-    returnHomeMessage.style.display = "block";
+stopGameplayAudio();
+
+// HIDE GAMEPLAY HUD
+
+staminaHUD.style.display = 'none';
+
+ingredientHUD.hidden = true;
+
+returnHomeMessage.style.display = 'none';
+
+// SAVE COMPLETED DIFFICULTY
+
+completedDifficulties.add(selectedDifficulty);
+
+try {
+
+    localStorage.setItem(
+        'dddCompletedDifficulties',
+        JSON.stringify([...completedDifficulties])
+    );
+
+} catch (error) {
+
+    console.warn(
+        'Could not save completion star',
+        error
+    );
+
+}
+
+// CREATE VICTORY SCREEN
+
+const screen = document.createElement('div');
+
+screen.id = 'victory-screen';
+
+Object.assign(screen.style, {
+
+    position: 'fixed',
+    inset: '0',
+    zIndex: '99999',
+    background: '#000000',
+    color: '#ffffff',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '32px',
+    fontFamily: 'GubyBamBam, Impact, sans-serif'
+
+});
+
+// VICTORY HEADING
+
+const heading = document.createElement('h1');
+
+heading.textContent = 'YOU WIN!';
+
+Object.assign(heading.style, {
+
+    fontSize: 'clamp(64px, 12vw, 160px)',
+    margin: '0'
+
+});
+
+// MAIN MENU BUTTON
+
+const button = document.createElement('button');
+
+button.textContent = 'MAIN MENU';
+
+Object.assign(button.style, {
+
+    font: 'inherit',
+    fontSize: '32px',
+    padding: '16px 32px',
+    cursor: 'pointer'
+
+});
+
+button.addEventListener('click', () => {
+
+    sessionStorage.removeItem(
+        'retryDifficulty'
+    );
+
+    sessionStorage.removeItem(
+        retrySnapshotKey
+    );
+
+    sessionStorage.setItem(
+        'returnToMenu',
+        'true'
+    );
+
+    window.location.reload();
+
+});
+
+screen.append(heading, button);
+
+document.body.appendChild(screen);
 
     console.log(
         "VICTORY:",
@@ -10052,7 +10435,8 @@ move.applyAxisAngle(
 );
 
 const moving = move.lengthSq() > 0;
-
+const stepStartX = bowl.position.x;
+const stepStartZ = bowl.position.z;
 if (moving) {
         move.normalize();
 const wantsToSprint =
@@ -10186,6 +10570,42 @@ if (staminaPercent > 50) {
         ? Math.abs(Math.sin(walkTime)) * 0.035
         : 0;
     }
+    // UPDATE PLAYER FOOTSTEPS
+
+updatePlayerFootsteps(
+
+    gameStarted &&
+    moving &&
+    isGrounded &&
+    !bowlStunned &&
+
+    Math.hypot(
+        bowl.position.x - stepStartX,
+        bowl.position.z - stepStartZ
+    ) > 0.0001
+
+);
+// UPDATE ENVIRONMENTAL AUDIO
+
+if (gameStarted) {
+
+    const residential = THREE.MathUtils.clamp(
+        (bowl.position.z + 150) / 70,
+        0,
+        1
+    );
+
+    neighborhoodAudio.volume =
+        0.18 * residential;
+
+    birdsAudio.volume =
+        0.12 * Math.max(
+            0.15,
+            residential
+        );
+
+}
+
 // THIRD-PERSON ORBIT CAMERA
 
 const cameraTarget = bowl.position.clone();
@@ -10318,6 +10738,7 @@ function startGame(requestMouseLock = true) {
     if (gameStarted) return;
 
     gameStarted = true;
+    syncGameAudio();
     initializeEnergyPickups();
     ingredientHUD.hidden = false;
     updateIngredientHUD();
@@ -10673,7 +11094,8 @@ startGame(false);
 
         // RETURN TO DIFFICULTY SELECTION
 
-        mainMenu.hidden = false;
+mainMenu.hidden = false;
+syncGameAudio();
     }
 }
 
